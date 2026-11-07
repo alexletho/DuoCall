@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Minimal 1:1 calls with 1080p60 screen sharing",
   "main": "main.js",
@@ -11,7 +11,7 @@
     "dist:linux": "electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "36.9.5",
+    "electron": "43.8.3",
     "electron-builder": "25.1.8"
   },
   "build": {
@@ -45,7 +45,8 @@
       "extendInfo": {
         "NSMicrophoneUsageDescription": "DuoCall использует микрофон для звонков.",
         "NSCameraUsageDescription": "DuoCall использует камеру для видеозвонков.",
-        "NSLocalNetworkUsageDescription": "DuoCall подключается к собеседнику в вашей сети и открывает порт на роутере."
+        "NSLocalNetworkUsageDescription": "DuoCall подключается к собеседнику в вашей сети и открывает порт на роутере.",
+        "NSAudioCaptureUsageDescription": "DuoCall передаёт звук компьютера собеседнику, когда вы показываете экран."
       }
     },
     "linux": {

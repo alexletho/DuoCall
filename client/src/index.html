@@ -14,6 +14,10 @@
       <h1>DuoCall</h1>
       <p class="muted">Звонки и шаринг экрана на двоих</p>
 
+      <label>Ваше имя
+        <input id="username" maxlength="32" placeholder="Как вас называть" autocomplete="off" />
+      </label>
+
       <button id="btnHost" class="primary big">Создать комнату</button>
       <p id="hostHint" class="muted small">Код приглашения скопируется — отправьте его собеседнику.</p>
 
@@ -41,6 +45,10 @@
             <option value="video/AV1">AV1</option>
           </select>
         </label>
+        <label class="check">
+          <input id="screenAec" type="checkbox" checked />
+          Убирать мой звонок из звука трансляции (чтобы собеседник не слышал себя)
+        </label>
         <div class="subhead">Отдельный сервер</div>
         <label>Адрес сервера
           <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
@@ -53,6 +61,7 @@
       </details>
 
       <p id="joinError" class="error"></p>
+      <p id="version" class="muted small version"></p>
     </div>
   </section>
 
@@ -70,21 +79,38 @@
 
     <main id="stage">
       <div id="placeholder" class="placeholder">
-        <div class="avatar">?</div>
+        <div class="avatar" id="avatar">?</div>
         <div id="placeholderText">Ждём собеседника…</div>
       </div>
       <video id="remoteScreen" autoplay playsinline muted></video>
       <video id="remoteCam" autoplay playsinline muted></video>
       <pre id="stats" class="stats hidden"></pre>
+      <button id="btnFull" class="fullbtn overlay hidden" title="На весь экран (F)">На весь экран</button>
+      <div id="toasts" class="toasts"></div>
     </main>
 
     <aside id="tiles">
-      <div class="tile" id="tileRemoteCam"><span>Собеседник</span></div>
+      <div class="tile" id="tileRemoteCam"><span id="remoteCamLabel">Собеседник</span></div>
       <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span>Вы</span></div>
       <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span>Ваш экран</span></div>
     </aside>
 
+    <aside id="chat" class="chat hidden">
+      <div class="chat-head">
+        <strong>Чат</strong>
+        <button id="btnChatClose" class="ghost small-btn" title="Закрыть (C)">✕</button>
+      </div>
+      <div id="chatList" class="chat-list">
+        <div id="chatEmpty" class="muted chat-empty">Сообщений пока нет</div>
+      </div>
+      <div class="chat-input">
+        <textarea id="chatInput" rows="1" maxlength="4000" disabled></textarea>
+        <button id="btnChatSend" class="primary" title="Отправить (Enter)">➤</button>
+      </div>
+    </aside>
+
     <audio id="remoteAudio" autoplay></audio>
+    <audio id="remoteScreenAudio" autoplay></audio>
 
     <footer class="controls">
       <button id="btnMic" class="toggle on" title="Микрофон (M)">Микрофон</button>
@@ -96,11 +122,18 @@
           <option value="1080p30">1080p · 30 fps</option>
           <option value="1080p60" selected>1080p · 60 fps</option>
         </select>
+        <label class="check" title="Передавать звук компьютера вместе с экраном">
+          <input id="shareAudio" type="checkbox" checked /> со звуком
+        </label>
         <button id="btnShare" class="toggle" title="Показать экран или окно (S)">Показать экран</button>
       </div>
-      <label class="volume" title="Громкость собеседника">🔊
+      <label class="volume" title="Громкость голоса собеседника">🎙
         <input id="volume" type="range" min="0" max="1" step="0.05" value="1" />
       </label>
+      <label id="screenVolumeWrap" class="volume hidden" title="Громкость звука трансляции">🖥
+        <input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" />
+      </label>
+      <button id="btnChat" class="toggle" title="Чат (C)">Чат <span id="chatBadge" class="badge hidden">0</span></button>
       <button id="btnStats" class="ghost" title="Статистика (I)">Статистика</button>
       <button id="btnLeave" class="danger">Выйти</button>
     </footer>

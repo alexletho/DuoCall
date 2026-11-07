@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell } = require('electron');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -6,6 +6,11 @@ const { createSignalingServer } = require('./signaling');
 const { mapPort } = require('./upnp');
 
 // Linux/Wayland: capture screens & windows through PipeWire + xdg-desktop-portal.
+if (process.platform === 'darwin') {
+  // System audio for screen sharing: CoreAudio taps (macOS 14.2+), ScreenCaptureKit fallback (13+).
+  app.commandLine.appendSwitch('enable-features',
+    'MacCatapLoopbackAudioForScreenShare,MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
+}
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
   // Electron 36 may pick GTK 4 while system libs (input methods, appindicator) load GTK 3,
@@ -16,6 +21,7 @@ if (process.platform === 'linux') {
 let win;
 let sourceCache = new Map();   // id -> DesktopCapturerSource
 let pendingSourceId = null;    // source picked in our UI, consumed by getDisplayMedia
+let pendingAudio = false;      // also capture system audio
 
 function createWindow() {
   win = new BrowserWindow({
@@ -34,6 +40,17 @@ function createWindow() {
   });
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  // Links from chat open in the normal browser, never inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) {
+      e.preventDefault();
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    }
+  });
 }
 
 app.whenReady().then(async () => {
@@ -45,18 +62,19 @@ app.whenReady().then(async () => {
   }
 
   const ses = session.defaultSession;
-  ses.setPermissionRequestHandler((_wc, permission, cb) => {
-    cb(['media', 'display-capture', 'fullscreen'].includes(permission));
-  });
-  ses.setPermissionCheckHandler((_wc, permission) =>
-    ['media', 'display-capture', 'fullscreen'].includes(permission));
+  const allowed = ['media', 'display-capture', 'fullscreen', 'notifications'];
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(allowed.includes(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => allowed.includes(permission));
 
   // getDisplayMedia() in the renderer lands here; we hand over the source the user picked.
-  ses.setDisplayMediaRequestHandler((_request, callback) => {
+  ses.setDisplayMediaRequestHandler((request, callback) => {
     const src = pendingSourceId && sourceCache.get(pendingSourceId);
+    const audio = pendingAudio && request.audioRequested;
     pendingSourceId = null;
-    if (src) callback({ video: src });
-    else callback({}); // nothing picked -> deny
+    pendingAudio = false;
+    if (!src) return callback({}); // nothing picked -> deny
+    // 'loopback' = system audio (macOS 14.2+ via CoreAudio tap, Linux via PulseAudio/PipeWire monitor).
+    callback(audio ? { video: src, audio: 'loopback' } : { video: src });
   });
 
   createWindow();
@@ -141,11 +159,17 @@ ipcMain.handle('copy', (_e, text) => clipboard.writeText(String(text)));
 
 ipcMain.handle('get-sources', async () => {
   // On Wayland this opens the system portal dialog and returns the one chosen source.
-  const sources = await desktopCapturer.getSources({
-    types: ['screen', 'window'],
-    thumbnailSize: { width: 320, height: 180 },
-    fetchWindowIcons: false,
+  // Screens and windows are fetched separately: in Electron 43 a slow/failed window enumeration
+  // can make a combined request drop the screens too, leaving the picker empty.
+  const opts = { thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false };
+  const get = (type) => desktopCapturer.getSources({ ...opts, types: [type] }).catch((e) => {
+    console.warn('getSources', type, e);
+    return [];
   });
+  const [screens, windows] = await Promise.all([get('screen'), get('window')]);
+  const seen = new Set();
+  if (win) seen.add(win.getMediaSourceId()); // don't offer to share DuoCall itself
+  const sources = [...screens, ...windows].filter((s) => !seen.has(s.id) && seen.add(s.id));
   sourceCache = new Map(sources.map((s) => [s.id, s]));
   return sources.map((s) => ({
     id: s.id,
@@ -155,7 +179,10 @@ ipcMain.handle('get-sources', async () => {
   }));
 });
 
-ipcMain.handle('select-source', (_e, id) => {
+ipcMain.handle('select-source', (_e, id, withAudio) => {
   pendingSourceId = sourceCache.has(id) ? id : null;
+  pendingAudio = !!withAudio;
   return !!pendingSourceId;
 });
+
+ipcMain.handle('version', () => app.getVersion());

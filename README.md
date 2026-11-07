@@ -1,6 +1,6 @@
 # DuoCall
 
-A minimal Discord replacement for two people: voice, camera and screen or window sharing at **720p/1080p · 30/60 fps**.
+A minimal Discord replacement for two people: voice, camera, chat, and screen or window sharing at **720p/1080p · 30/60 fps** **with sound**.
 Works on macOS and Linux (X11 and Wayland).
 
 - `client/`: an Electron app (UI, WebRTC, screen capture)
@@ -72,7 +72,8 @@ then in the client use "Дополнительно → Отдельный сер
 | **V** | camera |
 | **S** | show screen / stop showing |
 | **I** | statistics (resolution, fps, bitrate, codec, ping, P2P or TURN) |
-| double-click on video | fullscreen |
+| **F** / double-click on video / "На весь экран" button | fullscreen for the viewer (Esc to exit) |
+| **C** | chat (Enter sends, Shift+Enter starts a new line) |
 
 Quality can be changed **while sharing**, without restarting it.
 
@@ -86,6 +87,23 @@ Quality can be changed **while sharing**, without restarting it.
 WebRTC ramps the bitrate up gradually, so in the first 5–10 seconds the picture can be softer.
 If the stats show `ограничение: bandwidth`, there isn't enough upload: pick a lower preset.
 If it shows `cpu`, the encoder can't keep up: try 1080p30, or the H.264 codec on a Mac (under "Дополнительно").
+
+## Screen sound
+
+The "со звуком" checkbox next to "Показать экран" (on by default) sends your computer's sound together with the picture:
+games, video, music. It goes in stereo at ~160 kbit/s, and the viewer has a separate volume slider for it (🖥).
+
+- **macOS 14.2+:** on the first share, macOS asks for "System Audio Recording" permission. On older macOS the screen is shown without sound.
+- **Linux:** works with PulseAudio and PipeWire (Mint, Ubuntu, Fedora…) with no setup.
+
+The system sound also contains the call itself (the other person's voice). To stop them hearing themselves, the app subtracts the call
+from the stream (echo cancellation). Side effect: while the other person is talking, the shared sound gets slightly quieter. If you're
+showing music and wearing headphones, this can be turned off under "Дополнительно" on the start screen.
+
+## Chat
+
+The chat goes directly between you (P2P), not through a server. Links open in the regular browser. While the window isn't focused,
+new messages trigger a system notification. In fullscreen mode they appear as pop-ups at the bottom.
 
 ## Platform notes
 
@@ -130,10 +148,10 @@ sudo systemctl enable --now coturn
 In the client under "Дополнительно": `turn:VPS_IP:3478`, login `duo`, password `strongpassword`.
 Open ports 3478/udp+tcp and 49152–65535/udp. Video then goes through the VPS, so it eats the VPS's bandwidth.
 
-## Not in the MVP yet (ideas for next steps)
+## Not done yet (ideas for next steps)
 
-- **System / app audio while sharing.** This is the hardest part: on macOS it needs ScreenCaptureKit, on Linux a PipeWire/Pulse monitor source.
-- Text chat (one DataChannel).
+- Sound of a single app only (instead of the whole system), on Linux via PipeWire.
 - Choice of microphone/camera/output device, push-to-talk.
+- Chat history between sessions, sending files and pictures.
 - Auto-reconnect when the network drops.
 - Separate volume for the shared stream.
