@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+  <title>DuoCall</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ===== Join screen ===== -->
+  <section id="join" class="screen">
+    <form id="joinForm" class="card">
+      <h1>DuoCall</h1>
+      <p class="muted">Звонки и шаринг экрана на двоих</p>
+
+      <label>Сервер
+        <input id="serverUrl" placeholder="ws://192.168.1.10:8080" required />
+      </label>
+      <label>Комната
+        <input id="room" placeholder="наша-комната" required />
+      </label>
+      <label>Пароль сервера <span class="muted">(если задан)</span>
+        <input id="password" type="password" autocomplete="off" />
+      </label>
+
+      <details>
+        <summary>Дополнительно</summary>
+        <label>TURN URL <span class="muted">(если напрямую не соединяется)</span>
+          <input id="turnUrl" placeholder="turn:example.com:3478" />
+        </label>
+        <div class="row">
+          <label>TURN логин <input id="turnUser" autocomplete="off" /></label>
+          <label>TURN пароль <input id="turnPass" type="password" autocomplete="off" /></label>
+        </div>
+        <label>Предпочитаемый видеокодек
+          <select id="codec">
+            <option value="auto">Авто (VP8)</option>
+            <option value="video/H264">H.264 (аппаратный на macOS)</option>
+            <option value="video/VP9">VP9</option>
+            <option value="video/AV1">AV1</option>
+          </select>
+        </label>
+      </details>
+
+      <button type="submit" class="primary">Войти</button>
+      <p id="joinError" class="error"></p>
+    </form>
+  </section>
+
+  <!-- ===== Call screen ===== -->
+  <section id="call" class="screen hidden">
+    <header class="topbar">
+      <span id="status" class="status">Подключение…</span>
+      <span id="remoteFlags" class="muted"></span>
+    </header>
+
+    <main id="stage">
+      <div id="placeholder" class="placeholder">
+        <div class="avatar">?</div>
+        <div id="placeholderText">Ждём собеседника…</div>
+      </div>
+      <video id="remoteScreen" autoplay playsinline muted></video>
+      <video id="remoteCam" autoplay playsinline muted></video>
+      <pre id="stats" class="stats hidden"></pre>
+    </main>
+
+    <aside id="tiles">
+      <div class="tile" id="tileRemoteCam"><span>Собеседник</span></div>
+      <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span>Вы</span></div>
+      <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span>Ваш экран</span></div>
+    </aside>
+
+    <audio id="remoteAudio" autoplay></audio>
+
+    <footer class="controls">
+      <button id="btnMic" class="toggle on" title="Микрофон (M)">Микрофон</button>
+      <button id="btnCam" class="toggle" title="Камера (V)">Камера</button>
+      <div class="share-group">
+        <select id="quality" title="Качество трансляции">
+          <option value="720p30">720p · 30 fps</option>
+          <option value="720p60">720p · 60 fps</option>
+          <option value="1080p30">1080p · 30 fps</option>
+          <option value="1080p60" selected>1080p · 60 fps</option>
+        </select>
+        <button id="btnShare" class="toggle" title="Показать экран или окно (S)">Показать экран</button>
+      </div>
+      <label class="volume" title="Громкость собеседника">🔊
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" />
+      </label>
+      <button id="btnStats" class="ghost" title="Статистика (I)">Статистика</button>
+      <button id="btnLeave" class="danger">Выйти</button>
+    </footer>
+  </section>
+
+  <!-- ===== Source picker ===== -->
+  <div id="picker" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2>Что показать?</h2>
+        <div class="tabs">
+          <button data-kind="screen" class="tab active">Экраны</button>
+          <button data-kind="window" class="tab">Окна</button>
+        </div>
+        <button id="pickerClose" class="ghost">Отмена</button>
+      </div>
+      <div id="pickerGrid" class="grid"></div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

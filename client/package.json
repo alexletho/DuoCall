@@ -1,0 +1,30 @@
+{
+  "name": "duocall",
+  "productName": "DuoCall",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal 1:1 calls with 1080p60 screen sharing",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
+  },
+  "devDependencies": {
+    "electron": "36.9.5",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "local.duocall",
+    "files": ["main.js", "preload.js", "src/**/*"],
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.social-networking",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "DuoCall needs the microphone for calls.",
+        "NSCameraUsageDescription": "DuoCall needs the camera for video calls."
+      }
+    },
+    "linux": { "target": ["AppImage", "deb"], "category": "Network" }
+  }
+}
