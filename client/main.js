@@ -8,6 +8,9 @@ const { mapPort } = require('./upnp');
 // Linux/Wayland: capture screens & windows through PipeWire + xdg-desktop-portal.
 if (process.platform === 'linux') {
   app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
+  // Electron 36 may pick GTK 4 while system libs (input methods, appindicator) load GTK 3,
+  // which aborts with "GTK 2/3 symbols detected" (seen on Linux Mint). Force GTK 3.
+  app.commandLine.appendSwitch('gtk-version', '3');
 }
 
 let win;
