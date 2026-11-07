@@ -1,0 +1,14 @@
+// Linux: wrap the binary so it starts with --no-sandbox. Ubuntu 24.04+ blocks Chromium's
+// sandbox for apps outside /opt with AppArmor, which makes AppImages crash on launch.
+const fs = require('fs');
+const path = require('path');
+
+exports.default = async (ctx) => {
+  if (ctx.electronPlatformName !== 'linux') return;
+  const name = ctx.packager.executableName;
+  const exe = path.join(ctx.appOutDir, name);
+  fs.renameSync(exe, exe + '-bin');
+  fs.writeFileSync(exe,
+    '#!/bin/sh\n' +
+    `exec "$(dirname "$(readlink -f "$0")")/${name}-bin" --no-sandbox "$@"\n`, { mode: 0o755 });
+};

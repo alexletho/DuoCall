@@ -16,15 +16,78 @@
   },
   "build": {
     "appId": "local.duocall",
-    "files": ["main.js", "preload.js", "src/**/*"],
+    "productName": "DuoCall",
+    "publish": null,
+    "files": [
+      "main.js",
+      "preload.js",
+      "signaling.js",
+      "upnp.js",
+      "src/**/*"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "afterPack": "build/afterPack.js",
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
       "category": "public.app-category.social-networking",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "DuoCall needs the microphone for calls.",
-        "NSCameraUsageDescription": "DuoCall needs the camera for video calls."
+        "NSMicrophoneUsageDescription": "DuoCall использует микрофон для звонков.",
+        "NSCameraUsageDescription": "DuoCall использует камеру для видеозвонков.",
+        "NSLocalNetworkUsageDescription": "DuoCall подключается к собеседнику в вашей сети и открывает порт на роутере."
       }
     },
-    "linux": { "target": ["AppImage", "deb"], "category": "Network" }
-  }
+    "linux": {
+      "target": [
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Network",
+      "executableName": "duocall",
+      "synopsis": "Звонки и шаринг экрана на двоих",
+      "maintainer": "DuoCall <duocall@localhost>"
+    },
+    "deb": {
+      "depends": [
+        "libgtk-3-0",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0"
+      ]
+    }
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "author": {
+    "name": "DuoCall",
+    "email": "duocall@localhost"
+  },
+  "homepage": "https://localhost/duocall"
 }

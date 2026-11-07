@@ -52,12 +52,23 @@ details[open] summary { margin-bottom: 12px; }
 details > label, details > .row { margin-bottom: 12px; }
 summary { cursor: pointer; color: var(--muted); }
 
+button.big { padding: 13px 16px; font-size: 15px; }
+button:disabled { opacity: .6; cursor: default; }
+.small { font-size: 12px; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.subhead { margin: 6px 0 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+details > button { width: 100%; }
+
 /* ---------- call ---------- */
 #call {
   display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: 1fr auto;
   grid-template-areas: "top top" "stage tiles" "controls controls";
 }
-.topbar { grid-area: top; display: flex; gap: 14px; align-items: center; padding: 10px 16px; }
+.topbar { grid-area: top; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 10px 16px; min-height: 56px; }
+.spacer { flex: 1; }
+.invite { display: flex; align-items: center; gap: 10px; }
+.invite .muted { font-size: 12px; max-width: 420px; text-align: right; }
 .status::before { content: "●"; margin-right: 6px; color: var(--muted); }
 .status.ok::before { color: var(--ok); }
 .status.warn::before { color: #f5a524; }

@@ -28,6 +28,8 @@ const st = {
   statsTimer: null,
   prevStats: new Map(),
   leaving: false,
+  hosting: null,         // room info when this app runs the server
+  invite: null,
 };
 
 // ---------------------------------------------------------------- settings
@@ -40,6 +42,7 @@ function loadSettings() {
   const q = new URLSearchParams(location.search); // handy for testing: ?server=...&room=...
   if (q.get('server')) $('serverUrl').value = q.get('server');
   if (q.get('room')) $('room').value = q.get('room');
+  if (q.get('code')) $('inviteCode').value = q.get('code');
 }
 function saveSettings() {
   const s = {};
@@ -127,29 +130,104 @@ function send(msg) {
   if (st.ws && st.ws.readyState === WebSocket.OPEN) st.ws.send(JSON.stringify(msg));
 }
 
-function connectSignaling() {
+// Try every address in parallel (LAN / Tailscale / internet) — first one that opens wins.
+function connectSignaling(urls, room, password) {
   return new Promise((resolve, reject) => {
-    let opened = false;
-    const ws = new WebSocket(normalizeWsUrl(st.settings.serverUrl));
-    st.ws = ws;
-    ws.onopen = () => {
-      opened = true;
-      send({ type: 'join', room: st.settings.room, password: st.settings.password });
-      resolve();
+    let winner = null;
+    let failed = 0;
+    const sockets = [];
+    const fail = () => {
+      if (++failed >= urls.length && !winner) {
+        clearTimeout(timer);
+        reject(new Error('Не удалось достучаться до комнаты. Создатель комнаты ещё в ней?'));
+      }
     };
-    ws.onerror = () => { if (!opened) reject(new Error('Не удалось подключиться к серверу')); };
-    ws.onclose = () => {
-      if (st.ws !== ws || st.leaving) return;
-      if (!opened) return;
-      setStatus('Соединение с сервером потеряно', 'bad');
-      // An established P2P call keeps working without the server; only new negotiation needs it.
-    };
-    ws.onmessage = (e) => {
-      let msg;
-      try { msg = JSON.parse(e.data); } catch { return; }
-      onSignal(msg).catch((err) => console.error('signal error', msg.type, err));
-    };
+    const timer = setTimeout(() => {
+      if (winner) return;
+      sockets.forEach((w) => w.close());
+      reject(new Error('Не удалось достучаться до комнаты (таймаут). Если вы в разных сетях — см. подсказку у создателя комнаты.'));
+    }, 9000);
+
+    for (const url of urls) {
+      let ws;
+      try { ws = new WebSocket(url); } catch { fail(); continue; }
+      sockets.push(ws);
+      let opened = false;
+      let counted = false;
+      const onFail = () => { if (!opened && !counted) { counted = true; fail(); } };
+      ws.onerror = onFail;
+      ws.onclose = onFail;
+      ws.onopen = () => {
+        opened = true;
+        if (winner) return ws.close();
+        winner = ws;
+        clearTimeout(timer);
+        for (const other of sockets) if (other !== ws) other.close();
+        useSocket(ws);
+        send({ type: 'join', room, password });
+        resolve();
+      };
+    }
+    if (!urls.length) reject(new Error('Нет адресов для подключения'));
   });
+}
+
+function useSocket(ws) {
+  st.ws = ws;
+  ws.onerror = null;
+  ws.onclose = () => {
+    if (st.ws !== ws || st.leaving) return;
+    if (st.hosting) return setStatus('Сервер комнаты остановлен', 'bad');
+    closePeer();
+    setStatus('Комната закрыта — создатель вышел или пропала связь', 'bad');
+    updateLayout();
+  };
+  ws.onmessage = (e) => {
+    let msg;
+    try { msg = JSON.parse(e.data); } catch { return; }
+    onSignal(msg).catch((err) => console.error('signal error', msg.type, err));
+  };
+}
+
+// ---------------------------------------------------------------- invite codes
+function encodeInvite(info) {
+  const json = JSON.stringify({ v: 1, a: info.addrs.map((x) => x.host), p: info.port, r: info.room, k: info.password });
+  return 'duo:' + btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeInvite(code) {
+  const m = /duo:([A-Za-z0-9_-]+)/.exec(code || '');
+  if (!m) throw new Error('Это не похоже на код приглашения (он начинается с duo:)');
+  let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+  while (b64.length % 4) b64 += '=';
+  let data;
+  try { data = JSON.parse(atob(b64)); } catch { throw new Error('Код повреждён — скопируйте его целиком'); }
+  if (!Array.isArray(data.a) || !data.p || !data.r) throw new Error('Код повреждён — скопируйте его целиком');
+  return { urls: data.a.map((h) => `ws://${h}:${data.p}`), room: data.r, password: data.k || '' };
+}
+
+// Public IP as seen by a STUN server — included in the invite in case the port is forwarded manually.
+function stunPublicIp(timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    const done = (ip) => { clearTimeout(t); pc.close(); resolve(ip); };
+    const t = setTimeout(() => done(null), timeoutMs);
+    pc.onicecandidate = (e) => {
+      const c = e.candidate;
+      if (c && c.type === 'srflx' && c.address && c.address.includes('.')) done(c.address);
+    };
+    pc.createDataChannel('x');
+    pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => done(null));
+  });
+}
+
+function describeHosting(info) {
+  const kinds = new Set(info.addrs.map((a) => a.kind));
+  if (info.upnp.ok) return '✓ Порт открыт на роутере — код работает через интернет.';
+  if (kinds.has('internet')) return 'Код работает через интернет (у вас белый IP).';
+  const parts = ['Код точно сработает в одной Wi-Fi сети'];
+  if (kinds.has('tailscale')) parts[0] += ' и через Tailscale';
+  return parts[0] + `. Через интернет — только если у обоих Tailscale (роутер не открыл порт: ${info.upnp.reason}).`;
 }
 
 async function onSignal(msg) {
@@ -211,7 +289,7 @@ async function onSignal(msg) {
         'no-room': 'Не указана комната',
       }[msg.error] || msg.error;
       await leave();
-      $('joinError').textContent = text;
+      joinError(text);
       break;
     }
   }
@@ -558,24 +636,75 @@ async function updateStats() {
 }
 
 // ---------------------------------------------------------------- join / leave
-async function join(e) {
-  e.preventDefault();
-  $('joinError').textContent = '';
+function joinError(text) {
+  $('joinError').textContent = text;
+}
+
+async function enterCall({ urls, room, password }) {
+  joinError('');
   st.settings = saveSettings();
   st.leaving = false;
   st.micOn = true;
   showScreen('call');
-  setStatus('Подключение к серверу…', 'warn');
+  $('invite').classList.toggle('hidden', !st.hosting);
+  setStatus('Подключение…', 'warn');
   await startMic();
   updateLayout();
   try {
-    await connectSignaling();
+    await connectSignaling(urls, room, password);
   } catch (err) {
     await leave();
-    $('joinError').textContent = err.message;
+    joinError(err.message);
     return;
   }
   st.statsTimer = setInterval(updateStats, 1000);
+}
+
+async function hostRoom() {
+  const btn = $('btnHost');
+  btn.disabled = true;
+  btn.textContent = 'Запускаем комнату…';
+  joinError('');
+  try {
+    const [info, publicIp] = await Promise.all([window.duocall.hostStart(), stunPublicIp()]);
+    if (publicIp && !info.addrs.some((a) => a.host === publicIp)) info.addrs.push({ kind: 'internet?', host: publicIp });
+    st.hosting = info;
+    st.invite = encodeInvite(info);
+    $('inviteInfo').textContent = describeHosting(info);
+    await copyInvite();
+    await enterCall({ urls: [`ws://127.0.0.1:${info.port}`], room: info.room, password: info.password });
+  } catch (e) {
+    st.hosting = null;
+    joinError('Не удалось создать комнату: ' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Создать комнату';
+  }
+}
+
+async function copyInvite() {
+  if (!st.invite) return;
+  if (window.duocall) await window.duocall.copy(st.invite);
+  else await navigator.clipboard.writeText(st.invite).catch(() => {});
+  const b = $('btnCopyInvite');
+  b.textContent = 'Код скопирован ✓';
+  clearTimeout(copyInvite.t);
+  copyInvite.t = setTimeout(() => (b.textContent = 'Скопировать код'), 2500);
+}
+
+function joinByCode() {
+  let target;
+  try { target = decodeInvite($('inviteCode').value.trim()); } catch (e) { return joinError(e.message); }
+  st.hosting = null;
+  enterCall(target);
+}
+
+function joinByServer() {
+  const url = $('serverUrl').value.trim();
+  const room = $('room').value.trim();
+  if (!url || !room) return joinError('Укажите адрес сервера и комнату');
+  st.hosting = null;
+  enterCall({ urls: [normalizeWsUrl(url)], room, password: $('password').value });
 }
 
 async function leave() {
@@ -591,11 +720,19 @@ async function leave() {
   $('localCam').srcObject = null;
   $('localScreen').srcObject = null;
   clearInterval(st.statsTimer);
+  if (st.hosting && window.duocall) await window.duocall.hostStop().catch(() => {});
+  st.hosting = null;
+  st.invite = null;
   showScreen('join');
 }
 
 // ---------------------------------------------------------------- wiring
-$('joinForm').addEventListener('submit', join);
+$('btnHost').onclick = hostRoom;
+$('btnJoinCode').onclick = joinByCode;
+$('inviteCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinByCode(); });
+$('btnJoinServer').onclick = joinByServer;
+$('btnCopyInvite').onclick = copyInvite;
+if (!isElectron) { $('btnHost').classList.add('hidden'); $('hostHint').classList.add('hidden'); }
 $('btnMic').onclick = toggleMic;
 $('btnCam').onclick = toggleCam;
 $('btnShare').onclick = () => (st.local.screen ? stopShare() : startShare());

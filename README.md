@@ -7,33 +7,44 @@ Works on macOS and Linux (X11 and Wayland).
 - `server/`: a tiny signaling server (~100 lines). It only helps the two clients find each other.
   Video and audio go **directly between you** (P2P) and never pass through the server.
 
-## Quick start
+## Install (no console)
 
-You need Node.js 20+ (`brew install node` / `sudo apt install nodejs npm`, or nvm).
+**Linux, Ubuntu / Debian / Mint:** double-click `duocall_0.1.0_amd64.deb`, then "Install".
+DuoCall appears in the app menu.
 
-### 1. Signaling server (run by one of you, or on a VPS)
+**Linux, other distros:** `DuoCall-0.1.0.AppImage` → right-click → Properties → Permissions →
+"Allow executing file as program" → double-click.
 
-```bash
-cd server
-npm install
-PORT=8080 DUOCALL_PASSWORD=secret npm start
-```
+**macOS:** unzip the zip (`AppleSilicon` for M1/M2/M3/M4, `Intel` for older Macs) and drag DuoCall
+into "Applications". On first launch macOS says it can't verify the developer:
+- macOS 15+: click "Done" → System Settings → Privacy & Security → at the bottom "Open Anyway";
+- macOS 14 and earlier: right-click the app → "Open" → "Open".
 
-`DUOCALL_PASSWORD` is optional but recommended if the port is reachable from the internet.
+## How to call
 
-The other person must be able to reach this server. Options, from simplest to most involved:
+1. One of you clicks **"Создать комнату"**. An invite code (`duo:…`) is copied to the clipboard.
+2. Send the code to the other person (in Telegram, for example).
+3. They paste the code and click **"Подключиться по коду"**.
 
-| Option | What to enter in the "Server" field |
+The server starts right inside the app of whoever created the room. It also tries to open a port
+on the router automatically (UPnP). The top bar shows where the code will work:
+
+| What it says | What it means |
 |---|---|
-| **Tailscale** on both machines (free, recommended) | `ws://100.x.y.z:8080` (Tailscale IP of the server machine) |
-| Cloudflare tunnel: `cloudflared tunnel --url http://localhost:8080` | `https://xxxx.trycloudflare.com` (converted to wss automatically) |
-| VPS for ~$4/month | `ws://IP:8080` |
-| Port forwarding on the router | `ws://your-external-IP:8080` |
-| Same local network | `ws://192.168.x.x:8080` |
+| ✓ Port opened on the router | works over the internet |
+| Works over the internet (you have a public IP) | works over the internet |
+| …only in the same Wi-Fi network… | over the internet you need **Tailscale** (below), or let the other person create the room |
 
-With Tailscale, P2P connects almost always and you don't need TURN.
+**Tailscale** is a free app (tailscale.com, regular installer, no console). Both of you install it
+and sign in to one account (or share the device with each other), then recreate the room.
+Its address gets into the code automatically, and from then on it works on any network.
 
-### 2. Client (both of you)
+On first launch, allow the app access to the microphone, the camera,
+"Local network" and incoming connections (macOS asks for each separately).
+
+## For developers
+
+You need Node.js 20+.
 
 ```bash
 cd client
@@ -41,21 +52,17 @@ npm install
 npm start
 ```
 
-Enter the server address and the **same room name**, then click "Войти".
-
-### Building an app
+Builds:
 
 ```bash
 cd client
-npm run dist:mac      # → dist/DuoCall-*.dmg   (build on a Mac)
-npm run dist:linux    # → dist/*.AppImage, *.deb
+npm run dist:linux                                         # .deb + .AppImage
+npm run dist:mac                                           # on a Mac: .zip with DuoCall.app
+RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
 ```
 
-The macOS app is unsigned, so the first launch shows a warning. Fix it with:
-
-```bash
-xattr -cr /Applications/DuoCall.app
-```
+A standalone signaling server (if you want a permanent one on a VPS): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
+then in the client use "Дополнительно → Отдельный сервер".
 
 ## Controls
 
@@ -87,7 +94,7 @@ If it shows `cpu`, the encoder can't keep up: try 1080p30, or the H.264 codec on
 
 **Linux, Wayland** (GNOME/KDE): capture goes through PipeWire, and a system picker for the screen or window opens instead of the app's own one.
 You need `pipewire` and `xdg-desktop-portal` plus the backend for your desktop (`-gnome` / `-kde` / `-wlr`).
-If the picker doesn't appear, run it like this:
+If the picker doesn't appear (dev mode), run it like this:
 
 ```bash
 npm start -- --ozone-platform-hint=auto

@@ -10,19 +10,19 @@
 <body>
   <!-- ===== Join screen ===== -->
   <section id="join" class="screen">
-    <form id="joinForm" class="card">
+    <div class="card">
       <h1>DuoCall</h1>
       <p class="muted">Звонки и шаринг экрана на двоих</p>
 
-      <label>Сервер
-        <input id="serverUrl" placeholder="ws://192.168.1.10:8080" required />
+      <button id="btnHost" class="primary big">Создать комнату</button>
+      <p id="hostHint" class="muted small">Код приглашения скопируется — отправьте его собеседнику.</p>
+
+      <div class="divider"><span>или</span></div>
+
+      <label>Код приглашения
+        <input id="inviteCode" placeholder="duo:…" autocomplete="off" spellcheck="false" />
       </label>
-      <label>Комната
-        <input id="room" placeholder="наша-комната" required />
-      </label>
-      <label>Пароль сервера <span class="muted">(если задан)</span>
-        <input id="password" type="password" autocomplete="off" />
-      </label>
+      <button id="btnJoinCode">Подключиться по коду</button>
 
       <details>
         <summary>Дополнительно</summary>
@@ -41,11 +41,19 @@
             <option value="video/AV1">AV1</option>
           </select>
         </label>
+        <div class="subhead">Отдельный сервер</div>
+        <label>Адрес сервера
+          <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
+        </label>
+        <div class="row">
+          <label>Комната <input id="room" placeholder="наша-комната" /></label>
+          <label>Пароль <input id="password" type="password" autocomplete="off" /></label>
+        </div>
+        <button id="btnJoinServer">Подключиться к серверу</button>
       </details>
 
-      <button type="submit" class="primary">Войти</button>
       <p id="joinError" class="error"></p>
-    </form>
+    </div>
   </section>
 
   <!-- ===== Call screen ===== -->
@@ -53,6 +61,11 @@
     <header class="topbar">
       <span id="status" class="status">Подключение…</span>
       <span id="remoteFlags" class="muted"></span>
+      <span class="spacer"></span>
+      <span id="invite" class="invite hidden">
+        <span id="inviteInfo" class="muted"></span>
+        <button id="btnCopyInvite" class="primary">Скопировать код</button>
+      </span>
     </header>
 
     <main id="stage">
