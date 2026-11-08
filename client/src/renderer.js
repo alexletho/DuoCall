@@ -175,6 +175,7 @@ function loadSettings() {
   if (saved.quality) $('quality').value = saved.quality;
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
+  if (saved.sounds != null) $('callSounds').checked = saved.sounds;
   st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
   st.theme = saved.theme && typeof saved.theme === 'object' ? saved.theme : { mode: 'dark', accent: 'tangerine' };
   applyTheme();
@@ -191,6 +192,7 @@ function saveSettings() {
   s.quality = $('quality').value;
   s.shareAudio = $('shareAudio').checked;
   s.screenAec = $('screenAec').checked;
+  s.sounds = $('callSounds').checked;
   s.noise = st.noiseMode;
   s.theme = st.theme;
   s.clientId = st.clientId;
@@ -289,7 +291,13 @@ function createPeer(id, offerer) {
   };
   pc.onconnectionstatechange = () => {
     if (st.peers.get(id) !== p) return;
-    if (pc.connectionState === 'connected') { sendState(id); applySenderParams(); }
+    // without the room server nobody can reconnect us, so a dead connection means they're gone
+    if (!st.ws && !st.leaving && ['failed', 'closed'].includes(pc.connectionState)) return removePeer(id);
+    if (pc.connectionState === 'connected') {
+      sendState(id);
+      applySenderParams();
+      if (!p.wasConnected) { p.wasConnected = true; playSound('join'); }
+    }
     updateLayout();
   };
 
@@ -312,6 +320,7 @@ function removePeer(id) {
   if (!p) return;
   p.destroy();
   st.peers.delete(id);
+  if (p.wasConnected && !st.leaving) playSound('leave');
   refreshEchoRefs();
   if (st.focus === id) st.focus = null;
   refreshChatGroup();
@@ -566,7 +575,8 @@ function updateLayout() {
   grid.classList.toggle('hidden', !!focus || !!self || !peers.length);
   grid.dataset.count = String(peers.length);
   $('placeholder').classList.toggle('hidden', peers.length > 0 || !!self);
-  $('placeholderText').textContent = st.ws ? 'Waiting for friends…' : 'Connecting…';
+  $('placeholderText').textContent = st.ws ? 'Waiting for friends…'
+    : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
   $('tileLocalScreen').classList.toggle('active', !!st.local.screen);
@@ -578,6 +588,10 @@ function updateLayout() {
     if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · ${count}`, 'ok');
     else if (peers.length) setStatus(`Connecting… · ${count}`, 'warn');
     else setStatus(`Waiting for friends · ${count}`, 'warn');
+  } else if (st.roomClosed) {
+    if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · room closed to new people`, 'ok');
+    else if (st.hosting) setStatus('Room server stopped', 'bad');
+    else setStatus('Room closed — the host left or the connection dropped', 'bad');
   }
   const flags = sharers.map((p) => `${p.name} is sharing${p.remote.screenAudio ? ' with sound' : ''}`);
   if (sharers.length > 1) flags.push('click a screen on the side to switch');
@@ -764,10 +778,14 @@ function useSocket(ws) {
   ws.onclose = () => {
     if (st.ws !== ws || st.leaving) return;
     st.ws = null;
-    closeAllPeers();
+    st.roomClosed = true;
+    // The room server lives in the host's app, so it's gone when the host leaves. Everyone
+    // else is connected directly, so they keep talking — only nobody new can join.
+    for (const p of [...st.peers.values()]) {
+      if (p.pc?.connectionState !== 'connected' || p.dc?.readyState !== 'open') removePeer(p.id);
+    }
+    if (st.peers.size) toast('The host left, so the room is closed to new people. You can keep talking.');
     updateLayout();
-    setStatus(st.hosting ? 'Room server stopped'
-      : 'Room closed — the host left or the connection dropped', 'bad');
   };
   const PEER_TYPES = new Set(['offer', 'answer', 'ice', 'state']);
   ws.onmessage = (e) => {
@@ -819,6 +837,7 @@ async function onSignal(msg) {
       }
       st.myId = msg.id;
       st.maxPeers = msg.max || 3;
+      if (st.hosting) playSound('open');
       // We are the newcomer: everyone already inside will send us an offer.
       for (const id of msg.peers) createPeer(id, false);
       updateLayout();
@@ -1354,20 +1373,45 @@ function pickSource() {
 }
 
 let audioCtx = null;
-function beep() {
+// Small synthesized chimes: [frequency Hz, start s] per note.
+const SOUNDS = {
+  open: [[523.25, 0], [659.25, 0.1], [783.99, 0.2], [1046.5, 0.3]],  // you started a room
+  join: [[659.25, 0], [987.77, 0.11]],                                  // someone came in
+  leave: [[783.99, 0], [523.25, 0.13]],                                 // someone left
+  message: [[880, 0]],
+};
+const soundAt = {};
+function playSound(kind) {
+  if (kind !== 'message' && !$('callSounds').checked) return;
+  const now = performance.now();
+  if (soundAt[kind] != null && now - soundAt[kind] < 700) return; // two friends at once → one chime
+  soundAt[kind] = now;
+  st.soundLog?.push(kind); // tests
   try {
     audioCtx = audioCtx || new AudioContext();
-    const o = audioCtx.createOscillator();
-    const g = audioCtx.createGain();
-    o.frequency.value = 880;
-    g.gain.setValueAtTime(0.0001, audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.15, audioCtx.currentTime + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.25);
-    o.connect(g).connect(audioCtx.destination);
-    o.start();
-    o.stop(audioCtx.currentTime + 0.3);
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    const t0 = audioCtx.currentTime + 0.02;
+    for (const [f, dt] of SOUNDS[kind]) {
+      const o = audioCtx.createOscillator();
+      const o2 = audioCtx.createOscillator(); // soft octave on top: a bell rather than a beep
+      const g = audioCtx.createGain();
+      const g2 = audioCtx.createGain();
+      o.frequency.value = f;
+      o2.frequency.value = f * 2;
+      g2.gain.value = 0.25;
+      const t = t0 + dt;
+      const peak = kind === 'message' ? 0.15 : 0.12;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      o.connect(g);
+      o2.connect(g2).connect(g);
+      g.connect(audioCtx.destination);
+      for (const x of [o, o2]) { x.start(t); x.stop(t + 0.45); }
+    }
   } catch {}
 }
+const beep = () => playSound('message');
 
 // ---------------------------------------------------------------- toast & fullscreen
 function toast(text) {
@@ -1499,6 +1543,7 @@ async function enterCall({ urls, room, password }) {
   joinError('');
   st.settings = saveSettings();
   st.leaving = false;
+  st.roomClosed = false;
   st.micOn = true;
   showScreen('call');
   $('invite').classList.toggle('hidden', !st.hosting);
@@ -1569,6 +1614,7 @@ function joinByServer() {
 }
 
 async function leave() {
+  if (st.peers.size) playSound('leave');
   st.leaving = true;
   sendServer({ type: 'leave' });
   if (st.ws) { st.ws.onclose = null; st.ws.close(); }
@@ -1607,6 +1653,7 @@ $('btnShare').onclick = () => (st.local.screen ? stopShare() : startShare());
 $('quality').onchange = onQualityChange;
 $('btnLeave').onclick = leave;
 $('btnStats').onclick = () => { $('stats').classList.toggle('hidden'); updateStats(); };
+$('callSounds').onchange = () => saveSettings();
 $('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.volume = Number(e.target.value); refreshEchoRefs(); };
 $('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
 $('shareAudio').onchange = saveSettings;

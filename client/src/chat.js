@@ -5,9 +5,10 @@
 // the chat). Loaded after renderer.js and shares its globals (st, $, el, toast, …).
 //
 // Conversations: every message carries g — the sorted clientIds of everyone in the call when
-// it was sent ("alice,bob"). The chat shows the conversation of the people currently in the
-// call (plus whatever was said during this call), and history is only ever synced to someone
-// who was part of that conversation — calling a different friend never shows them your chats.
+// it was sent ("alice,bob"). The chat shows the conversation of exactly the people in the call
+// now: someone joins → the bigger group's chat, they leave → back to the previous one. History
+// is only ever synced to someone who was part of that conversation, so calling a different
+// friend never shows them your chats.
 //
 // Message: { id, g: conversation, a: author clientId, n: author name, t: ms, x: text,
 //            f?: { name, size, mime, thumb? },           — attachment (content travels separately)
@@ -34,7 +35,6 @@ st.msgEls = new Map();   // message id -> rendered element
 st.renderCount = RENDER_PAGE;
 st.avatar = null;
 st.chatGroup = null;     // conversation shown right now (null until someone joins)
-st.liveIds = new Set();  // messages sent/received during this call — always shown
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 const openPeers = () => [...st.peers.values()].filter((p) => p.dc?.readyState === 'open');
@@ -45,11 +45,8 @@ const saveJSON = (k, v) => storeSet(k, v);
 // ---------------------------------------------------------------- conversations
 const groupKey = (ids) => [...new Set(ids)].sort().join(',');
 const groupHas = (m, cid) => !!cid && typeof m.g === 'string' && m.g.split(',').includes(cid);
-// Shown: the conversation of who's here, plus what was said during this call while at least
-// one of the people it was said to is still here (so a friend joining mid-call doesn't wipe
-// the screen, but a different friend joining later never sees the previous chat).
-const visible = (m) => st.chatGroup != null && (m.g === st.chatGroup ||
-  (st.liveIds.has(m.id) && m.g.split(',').some((c) => c !== st.clientId && st.chatGroup.split(',').includes(c))));
+const visible = (m) => st.chatGroup != null && m.g === st.chatGroup;
+const groupNames = (g) => joinNames(g.split(',').filter((c) => c !== st.clientId).map((c) => st.profiles[c]?.n || 'Friend'));
 // Peers we can chat with and know who they are (their profile arrived).
 const chatPeers = () => openPeers().filter((p) => p.clientId);
 // Peers that belong to the conversation of a message.
@@ -64,10 +61,17 @@ function currentGroup() {
 // the last one (read-only) instead of blanking the chat.
 function refreshChatGroup() {
   const g = currentGroup();
-  if (g && g !== st.chatGroup) {
+  const prev = st.chatGroup;
+  if (g && g !== prev) {
     st.chatGroup = g;
     st.renderCount = RENDER_PAGE;
     renderChat();
+    // mid-call switch: say where the old messages went
+    if (prev) {
+      const was = prev.split(',').length, now = g.split(',').length;
+      toast(now > was ? `New chat with ${groupNames(g)}. Your chat with ${groupNames(prev)} comes back when it's just you again.`
+        : `Back to your chat with ${groupNames(g)}.`);
+    }
   }
   renderChatWith();
 }
@@ -76,12 +80,12 @@ function renderChatWith() {
   const g = st.chatGroup;
   const names = g ? g.split(',').filter((c) => c !== st.clientId).map((c) => st.profiles[c]?.n || 'Friend') : [];
   $('chatWith').textContent = names.length ? `with ${names.join(' & ')}` : '';
+  $('chatWith').title = names.length ? `Only you and ${joinNames(names)} see this chat` : '';
 }
 
 // Called when a call starts or ends: forget the conversation and this call's messages.
 function resetChatSession() {
   st.chatGroup = null;
-  st.liveIds.clear();
   st.renderCount = RENDER_PAGE;
   renderChat();
   renderChatWith();
@@ -201,14 +205,12 @@ function mergeReactions(m, r) {
 }
 
 // Insert messages we don't have yet and merge reactions into ones we do; returns the new ones.
-// live: sent or received during this call (shown whatever the conversation).
-function mergeMessages(list, live = false) {
+function mergeMessages(list) {
   const added = [];
   const touched = [];
   for (const raw of list) {
     if (!validMsg(raw) || !raw.g) continue;
     const m = cleanMsg(raw);
-    if (live) st.liveIds.add(m.id);
     if (st.chatIds.has(m.id)) {
       const cur = st.chat.find((x) => x.id === m.id);
       if (cur && m.r && mergeReactions(cur, m.r)) touched.push(cur);
@@ -241,7 +243,12 @@ function setupChatChannel(p) {
     sendProfile(p); // history sync starts once we know who they are (see onProfile)
     updateLayout();
   };
-  dc.onclose = () => { refreshChatGroup(); updateLayout(); };
+  dc.onclose = () => {
+    // no room server (the host left): a closed channel means this friend left too
+    if (!st.ws && !st.leaving && st.peers.get(p.id) === p) return removePeer(p.id);
+    refreshChatGroup();
+    updateLayout();
+  };
   dc.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
@@ -262,8 +269,10 @@ function onChatMessage(p, m) {
       if (msg.f && typeof msg.id === 'string' && !st.files.has(msg.id)) {
         st.files.set(msg.id, { state: 'waiting', size: Number(msg.f.size) || 0 });
       }
-      const added = mergeMessages([msg], true);
+      const added = mergeMessages([msg]);
       if (added.length) notifyMessage(added[0]);
+      // sent a split second before they saw who else joined: it went to the smaller chat
+      if (added.length && !visible(added[0])) toast(`${msg.n || 'Friend'} (chat with ${groupNames(msg.g)}): ${msg.f ? '📎 ' + msg.f.name : msg.x}`);
       break;
     }
     case 'react':
@@ -505,7 +514,7 @@ async function attachFiles(fileList) {
     if (thumb) msg.f.thumb = thumb;
     const to = peersOf(msg);
     sendTo(to, { type: 'chat', msg });
-    mergeMessages([msg], true);
+    mergeMessages([msg]);
     for (const p of to) queueSend(p, id);
   }
   $('chatList').scrollTop = $('chatList').scrollHeight;
@@ -935,7 +944,9 @@ function renderChat(keepScroll) {
   }
   for (let i = start; i < view.length; i++) appendMessage(view[i], false);
   $('chatEmpty').classList.toggle('hidden', view.length > 0);
-  $('chatEmpty').innerHTML = st.chatGroup ? 'No messages yet.<br />Say hi 👋' : 'Your chat with friends<br />appears when they join.';
+  $('chatEmpty').textContent = '';
+  if (st.chatGroup) $('chatEmpty').append(`New chat with ${groupNames(st.chatGroup)}.`, el('br'), `Only ${st.chatGroup.split(',').length > 2 ? 'you all' : 'you two'} see it. Say hi 👋`);
+  else $('chatEmpty').append('Your chat with friends', el('br'), 'appears when they join.');
   list.scrollTop = keepScroll ? list.scrollHeight - fromBottom : list.scrollHeight;
 }
 
@@ -975,7 +986,7 @@ function sendChat() {
   if (!text || !g) return;
   const msg = { id: uuid(), g, a: st.clientId, n: st.settings.username, t: Date.now(), x: text };
   sendTo(peersOf(msg), { type: 'chat', msg });
-  mergeMessages([msg], true);
+  mergeMessages([msg]);
   input.value = '';
   autosizeChatInput();
   $('chatList').scrollTop = $('chatList').scrollHeight;
@@ -997,7 +1008,9 @@ function toggleChat(force) {
 function autosizeChatInput() {
   const t = $('chatInput');
   t.style.height = 'auto';
-  t.style.height = Math.min(t.scrollHeight, 140) + 'px';
+  const h = t.scrollHeight + (t.offsetHeight - t.clientHeight); // + borders (border-box)
+  t.style.height = Math.min(h, 140) + 'px';
+  t.style.overflowY = h > 140 ? 'auto' : 'hidden';
 }
 
 // ---------------------------------------------------------------- wiring

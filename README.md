@@ -186,6 +186,7 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.0.2** — join/leave/room sounds; when the host leaves, the others keep talking; a chat is strictly the people in the call.
 **1.0.1** — separate chats: each group of friends has its own history, which is synced only with the people who were in it.
 **1.0.0** — 8 themes and 12 accent colors; Electron 43.8.7 (current Chromium security patches).
 **0.7** — encrypted signaling and safety codes, Linux sandbox, file access hardening, enlarging your own video, 24 reactions.
@@ -199,6 +200,12 @@ after an update signed with a different key.
 ## Up to 3 people
 
 Up to three people can be in a room; a fourth gets "the room is full". Everyone connects to everyone directly, with no server in between.
+**Who comes and goes** (A is the host, B and C are guests):
+- B or C leaves and comes back — any number of times, as long as A's room is open. Each comes back into the chat of whoever is there.
+- **The host leaves** — the room lives in the host's app, so nobody new can join any more. Whoever is still in the call
+  stays connected and keeps talking and chatting (the status says "room closed to new people"). To call again, someone starts a new room.
+- Sounds: a chime when you start a room, when someone joins and when someone leaves. Switch them off in the volume menu (🔊).
+
 If several people share a screen at once, the viewer has one screen on the stage and the rest as small tiles on the side. Click a tile to swap.
 
 The cost of direct connections: **whoever shares sends a separate stream to each viewer**. With two viewers at 1080p · 60 that means ~26 Mbit/s
@@ -211,8 +218,8 @@ new messages trigger a system notification. In fullscreen mode they appear as po
 
 **Separate chats.** Each installation has a permanent random ID. A chat belongs to the exact set of people in the call:
 you + Borya is one chat, you + Vanya is another, all three of you is a third. The header shows who the chat is with.
-When a friend joins mid-call, the new group chat opens, but the messages already sent during this call stay on screen
-for those who saw them. A friend never receives (or can request) messages or files from a chat they weren't part of.
+Someone joins → everyone switches to the chat of the bigger group (a note says so); they leave → you're back in your previous chat.
+A friend never receives (or can request) messages or files from a chat they weren't part of.
 History from before 1.0.1 is split automatically: a friend's message goes to your chat with that friend, your own message to the chat
 of the nearest message from someone else.
 
