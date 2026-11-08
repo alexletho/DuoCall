@@ -173,6 +173,7 @@ const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUse
 function loadSettings() {
   const saved = storeGet('duocall', {}) || {};
   for (const f of FIELDS) if (saved[f] != null) $(f).value = saved[f];
+  for (const f of ['turnUrl', 'serverUrl']) if (/^\s*duo:/i.test($(f).value)) $(f).value = ''; // an invite pasted in the wrong box
   if (saved.quality) $('quality').value = saved.quality;
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
@@ -222,10 +223,25 @@ function normalizeWsUrl(u) {
   return u;
 }
 
+// TURN addresses look like turn:host:port or turns:host:port (several: comma/space separated).
+const TURN_RE = /^turns?:[^\s,]+$/i;
+function turnUrls(value) {
+  const urls = String(value || '').split(/[\s,]+/).filter(Boolean);
+  return urls.length && urls.every((u) => TURN_RE.test(u)) ? urls : null;
+}
+
+// Anything that isn't a valid TURN address is left out: Chromium refuses to create any
+// connection at all with a bad one (an invite code pasted into the TURN box broke every call).
 function iceServers() {
   const s = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-  if (st.settings.turnUrl) {
-    s.push({ urls: st.settings.turnUrl, username: st.settings.turnUser, credential: st.settings.turnPass });
+  const turn = st.settings.turnUrl;
+  if (turn) {
+    const urls = turnUrls(turn);
+    if (urls) s.push({ urls, username: st.settings.turnUser, credential: st.settings.turnPass });
+    else if (!iceServers.warned) {
+      iceServers.warned = true;
+      toast(`The TURN server under Advanced isn't a valid address (it must start with turn: or turns:), so it's not used.`);
+    }
   }
   return s;
 }
@@ -291,7 +307,13 @@ function createPeer(id, offerer) {
   st.peers.get(id)?.destroy();
   const p = new Peer(id, offerer);
   st.peers.set(id, p);
-  const pc = new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' });
+  let pc;
+  try {
+    pc = new RTCPeerConnection({ iceServers: iceServers(), bundlePolicy: 'max-bundle' });
+  } catch (e) { // never let a server setting stop the call: go on with the public STUN server only
+    console.warn('ICE servers rejected, using STUN only', e);
+    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], bundlePolicy: 'max-bundle' });
+  }
   p.pc = pc;
 
   pc.onicecandidate = (e) => { if (e.candidate) send({ type: 'ice', to: id, candidate: e.candidate }); };
@@ -2236,6 +2258,19 @@ $('settings').addEventListener('click', (e) => { if (e.target === $('settings'))
 $('btnOpenFiles').onclick = () => window.duocall?.attOpenFolder();
 $('btnRetry').onclick = retryNow;
 $('btnReopen').onclick = reopenRoom;
+
+// An invite code pasted into the TURN or server box goes where it belongs.
+for (const f of ['turnUrl', 'serverUrl']) {
+  $(f).addEventListener('input', () => {
+    const v = $(f).value.trim();
+    if (!/^duo:/i.test(v)) return;
+    $(f).value = '';
+    $('inviteCode').value = v;
+    saveSettings();
+    joinError("That was an invite code — it's now in the invite box. Press Join.");
+    $('inviteCode').focus();
+  });
+}
 
 // ---------------------------------------------------------------- wiring
 $('btnHost').onclick = hostRoom;

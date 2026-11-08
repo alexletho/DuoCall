@@ -38,4 +38,5 @@ touch your real chat history, files or settings.
 | global-ptt | push to talk while DuoCall is minimized (needs X11 on Linux) |
 | share-start | the first screen share starts at 1080p (no slow climb from 270p) |
 | share-memory | start/stop sharing with sound many times: one reused audio engine, memory stays flat |
+| settings-guard | an invite code pasted into the TURN box (or any bad TURN value) can't break calls |
 | stats-perf | connection details panel; prints CPU / memory for voice, camera, screen sharing to 1 and 2 friends |
