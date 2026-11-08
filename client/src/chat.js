@@ -869,6 +869,88 @@ async function openFile(id, reveal) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
+// ---------------------------------------------------------------- picture viewer
+// Click a picture → it opens big inside DuoCall. ← / → go through the pictures of this chat.
+const VIEW_MAX = 80 * 1024 * 1024; // bigger pictures: "Open in app"
+let viewing = null;                // { id, url }
+const viewable = (m) => !m.d && !!m.f?.thumb; // previews are only made for pictures
+const viewList = () => st.chat.filter((m) => visible(m) && viewable(m));
+
+async function openViewer(id) {
+  const m = st.byId.get(id);
+  if (!m || !viewable(m)) return openFile(id);
+  dropViewerUrl();
+  const v = { id };
+  viewing = v;
+  const img = $('viewerImg');
+  const note = (text) => { $('viewerNote').textContent = text; $('viewerNote').classList.remove('hidden'); img.classList.remove('loading'); };
+  $('viewer').classList.remove('hidden');
+  $('viewerName').textContent = m.f.name;
+  $('viewerNote').classList.add('hidden');
+  const list = viewList();
+  const i = list.findIndex((x) => x.id === id);
+  $('viewerCount').textContent = list.length > 1 ? `${i + 1} of ${list.length}` : '';
+  $('viewerPrev').classList.toggle('hidden', i <= 0);
+  $('viewerNext').classList.toggle('hidden', i < 0 || i >= list.length - 1);
+  img.onerror = () => { if (viewing === v && img.src !== m.f.thumb) { img.src = m.f.thumb; note("This picture can't be shown here — use “Open in app”."); } };
+  img.src = m.f.thumb; // the preview right away, the full picture as soon as it's read
+  img.classList.add('loading');
+  const src = await localFile(id);
+  if (viewing !== v) return;
+  $('viewerOpen').classList.toggle('hidden', !src);
+  $('viewerShow').classList.toggle('hidden', !src?.path);
+  if (!src) return note("The full picture isn't on this computer — this is the preview. Close and press “Download” to get it.");
+  if (src.size > VIEW_MAX) return note('This picture is too big to show here — use “Open in app”.');
+  try {
+    let blob = src.blob;
+    if (!blob) {
+      const parts = [];
+      for (let off = 0; off < src.size;) {
+        const b = await readBlock(src, off, 4 * 1024 * 1024);
+        if (!b.byteLength) break;
+        parts.push(b);
+        off += b.byteLength;
+      }
+      blob = new Blob(parts, { type: m.f.mime || 'image/jpeg' });
+    }
+    if (viewing !== v) return;
+    v.url = URL.createObjectURL(blob);
+    img.src = v.url;
+    img.classList.remove('loading');
+  } catch {
+    note("Couldn't read the picture — use “Open in app”.");
+  }
+}
+
+function dropViewerUrl() {
+  if (viewing?.url) URL.revokeObjectURL(viewing.url);
+}
+function closeViewer() {
+  dropViewerUrl();
+  viewing = null;
+  $('viewer').classList.add('hidden');
+  $('viewerImg').removeAttribute('src');
+}
+function stepViewer(d) {
+  if (!viewing) return;
+  const list = viewList();
+  const next = list[list.findIndex((x) => x.id === viewing.id) + d];
+  if (next) openViewer(next.id);
+}
+
+$('viewerClose').onclick = closeViewer;
+$('viewerPrev').onclick = () => stepViewer(-1);
+$('viewerNext').onclick = () => stepViewer(1);
+$('viewerOpen').onclick = () => viewing && openFile(viewing.id);
+$('viewerShow').onclick = () => viewing && openFile(viewing.id, true);
+$('viewer').addEventListener('click', (e) => { if (e.target.classList.contains('viewer-stage')) closeViewer(); });
+document.addEventListener('keydown', (e) => {
+  if (!viewing) return;
+  const act = { Escape: closeViewer, ArrowLeft: () => stepViewer(-1), ArrowRight: () => stepViewer(1) }[e.key];
+  e.stopImmediatePropagation(); // no call shortcuts while looking at a picture
+  if (act) { e.preventDefault(); act(); }
+}, true);
+
 // ---------------------------------------------------------------- rendering
 const URL_RE = /(https?:\/\/[^\s<>"']+)/g;
 function renderText(target, text) {
@@ -924,7 +1006,8 @@ function buildFileCard(m) {
     const img = el('img', 'file-thumb');
     img.src = m.f.thumb;
     img.alt = m.f.name;
-    img.onclick = () => openFile(m.id);
+    img.onclick = () => openViewer(m.id);
+    img.title = 'Click to view';
     card.append(img);
   }
   const row = el('div', 'file-row');

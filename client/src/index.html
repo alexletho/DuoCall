@@ -260,6 +260,20 @@
       </div>
       <div class="settings-body">
         <section class="set-sec">
+          <h3>Devices</h3>
+          <label class="field"><span>Microphone</span><select id="micDevice"></select></label>
+          <div class="meter-row" title="Talk to see if the microphone hears you">
+            <span class="meter-label">Mic test</span>
+            <div class="meter"><div id="micMeter" class="meter-bar"></div></div>
+          </div>
+          <label class="field"><span>Speakers or headphones</span><select id="spkDevice"></select></label>
+          <div class="set-row">
+            <span class="set-muted">Hear a test sound</span>
+            <button id="btnSpkTest" class="btn small">Play</button>
+          </div>
+          <label class="field"><span>Camera</span><select id="camDevice"></select></label>
+        </section>
+        <section class="set-sec">
           <h3>Sounds</h3>
           <label class="switch-row">
             <span>Join &amp; leave sounds<small>When you start a room and when friends come and go</small></span>
@@ -280,7 +294,12 @@
             <span>Key</span>
             <button id="pttKey" class="btn small key-btn" title="Click, then press the key you want">Space</button>
           </div>
-          <p class="pop-hint">Works while the DuoCall window is in front.</p>
+          <label class="switch-row" id="pttGlobalRow">
+            <span>Also in other apps<small>For games: the key works even when DuoCall is in the background.
+              macOS asks once for Accessibility permission.</small></span>
+            <input id="pttGlobal" type="checkbox" class="switch" />
+          </label>
+          <p id="pttHint" class="pop-hint">Works while the DuoCall window is in front.</p>
         </section>
         <section class="set-sec">
           <h3>Storage</h3>
@@ -301,6 +320,24 @@
         </section>
       </div>
     </div>
+  </div>
+
+  <!-- ===== Picture viewer ===== -->
+  <div id="viewer" class="viewer hidden">
+    <div class="viewer-top">
+      <span id="viewerName" class="viewer-name"></span>
+      <span id="viewerCount" class="viewer-count"></span>
+      <span class="spacer"></span>
+      <button id="viewerOpen" class="btn small">Open in app</button>
+      <button id="viewerShow" class="btn small">Show in folder</button>
+      <button id="viewerClose" class="icon-btn" title="Close (Esc)"><span class="ico" data-icon="close"></span></button>
+    </div>
+    <div class="viewer-stage">
+      <img id="viewerImg" alt="" />
+      <p id="viewerNote" class="viewer-note hidden"></p>
+    </div>
+    <button id="viewerPrev" class="viewer-nav prev" title="Previous (←)">‹</button>
+    <button id="viewerNext" class="viewer-nav next" title="Next (→)">›</button>
   </div>
 
   <div id="reactPicker" class="react-picker hidden"></div>

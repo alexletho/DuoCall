@@ -191,7 +191,8 @@ after an update signed with a different key.
 ## Changelog
 
 **1.0.4** — Settings window (⚙): sounds, push to talk, storage; a volume slider per friend in the 🔊 menu;
-a clear message when the host's app crashes; auto-reconnect with "Retry now";
+a clear message when the host's app crashes; choose microphone / speakers / camera with a mic test; push to talk in
+other apps (games); a picture viewer; tests in the project (`tests/run-all.sh`); auto-reconnect with "Retry now";
 "Open room again" after the host leaves; replies; version check between friends; tidier chat and Advanced section.
 **1.0.3** — edit and delete messages, message sounds, received-files size limit, clearer chat-switch notes,
 faster chat saving, smaller app (English-only Chromium), less CPU while minimized.
@@ -229,10 +230,16 @@ Up to three people can be in a room; a fourth gets "the room is full". Everyone 
 ## Settings (⚙)
 
 The gear button (top right, on the start screen and in a call):
+- **Devices** — microphone, speakers or headphones, camera ("System default" follows the system setting). A level bar shows
+  whether the chosen microphone hears you, "Play" sends a test sound to the chosen speakers. Changes apply right away, also
+  in a call. DuoCall remembers the device by name too, so it finds your headset again after you replug it.
 - **Sounds** — join/leave chimes and message sounds, each on or off.
 - **Push to talk** — the mic stays off until you hold a key (Space by default; click the key button and press another key to
-  change it). Works while the DuoCall window is in front: other apps can't pass key releases to DuoCall without special permissions.
-  While it's on, M shows a hint instead of unmuting.
+  change it). While it's on, M shows a hint instead of unmuting.
+  **"Also in other apps"** makes the key work while you're in a game or any other window — only during calls.
+  macOS asks once for Accessibility permission (System Settings → Privacy & Security → Accessibility → DuoCall).
+  On Linux it needs X11 (Linux Mint's default); under Wayland it only sees keys while an X11 app is in front.
+  The key watcher runs as a separate small process, so a problem with it can't crash DuoCall.
 - **Storage** — how much the received files may take (500 MB / 2 GB / 10 GB / no limit), how much they use now, and "Open folder".
 
 Each friend's volume is in the call itself: the 🔊 button has one slider per person (one in a 1:1 call, two with three
@@ -267,6 +274,9 @@ but only from the chats you share. The chat shows the latest 150 messages; the r
 
 **Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
 ~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
+
+**Pictures.** Click a picture in the chat to see it big inside DuoCall; ← / → go through the pictures of this chat,
+Esc or a click beside it closes. "Open in app" and "Show in folder" are at the top.
 
 **Replies.** Hover any message and click ↩. A bar above the input shows what you're answering (Esc or ✕ cancels).
 The reply shows a small quote of the original; click it to jump there. If the original is edited or deleted, the quote follows.
@@ -346,3 +356,8 @@ Open ports 3478/udp+tcp and 49152–65535/udp. Video then goes through the VPS, 
 - Chat history between sessions, sending files and pictures.
 - Auto-reconnect when the network drops.
 - Separate volume for the shared stream.
+
+## Tests
+
+`tests/run-all.sh` runs every end-to-end test (calls between the app and browser pages with a fake camera and microphone).
+See [tests/README.md](tests/README.md). App tests use a throw-away data folder, never your real history.

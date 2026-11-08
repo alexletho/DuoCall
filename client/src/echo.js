@@ -61,9 +61,10 @@ class FFT {
 class EchoRemoverGraph {
   // onNoEcho: called once if, after ~20 s of conversation, the call was never found in the
   // captured sound (e.g. the OS already excludes DuoCall) — the caller can then drop the graph.
-  static async create(captureTrack, { enabled = true, onStat, onNoEcho } = {}) {
+  static async create(captureTrack, { enabled = true, onStat, onNoEcho, sinkId = '' } = {}) {
     const g = new EchoRemoverGraph();
     const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    if (sinkId) ctx.setSinkId?.(sinkId).catch(() => {}); // play through the speakers chosen in Settings
     g.ctx = ctx;
     await ctx.audioWorklet.addModule('echo-worklet.js');
     const node = new AudioWorkletNode(ctx, 'echo-remover', {

@@ -43,4 +43,6 @@ contextBridge.exposeInMainWorld('duocall', {
   attEnforce: (limit, keepId) => ipcRenderer.invoke('att-enforce', limit, keepId),
   attUsage: () => ipcRenderer.invoke('att-usage'),
   attOpenFolder: () => ipcRenderer.invoke('att-open-folder'),
+  pttGlobal: (code) => ipcRenderer.invoke('ptt-global', code), // null stops it
+  onPttGlobal: (cb) => ipcRenderer.on('ptt-global', (_e, down) => cb(!!down)),
 });

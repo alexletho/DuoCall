@@ -23,9 +23,16 @@
       "main.js",
       "pipewire-share.js",
       "preload.js",
+      "ptt-hook.js",
       "signaling.js",
       "src/**/*",
-      "upnp.js"
+      "upnp.js",
+      "!node_modules/uiohook-napi/prebuilds/win32-*/**",
+      "!node_modules/uiohook-napi/prebuilds/linux-arm64/**",
+      "!node_modules/uiohook-napi/prebuilds/linux-loong64/**",
+      "!node_modules/uiohook-napi/libuiohook/**",
+      "!node_modules/uiohook-napi/src/**",
+      "!node_modules/uiohook-napi/binding.gyp"
     ],
     "directories": {
       "buildResources": "build",
@@ -81,15 +88,19 @@
         "xdg-utils",
         "libatspi2.0-0",
         "libuuid1",
-        "libsecret-1-0"
+        "libsecret-1-0",
+        "libxt6",
+        "libxrandr2"
       ],
       "afterInstall": "build/linux-after-install.sh"
     },
     "electronLanguages": [
       "en-US"
-    ]
+    ],
+    "npmRebuild": false
   },
   "dependencies": {
+    "uiohook-napi": "1.5.5",
     "ws": "^8.18.0"
   },
   "author": {

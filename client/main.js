@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell, screen, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -8,6 +8,8 @@ const { mapPort } = require('./upnp');
 const { PipeWireShare } = require('./pipewire-share');
 
 // App-level settings that must be known before Chromium starts (userData/config.json).
+// Tests run the app with their own data folder, so they never touch your real history.
+if (process.env.DUOCALL_USER_DATA) app.setPath('userData', path.resolve(process.env.DUOCALL_USER_DATA));
 const configFile = path.join(app.getPath('userData'), 'config.json');
 function readConfig() {
   try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { return {}; }
@@ -129,6 +131,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', (e) => {
+  stopGlobalPtt();
   if (!hosting && !pwShare) return;
   e.preventDefault();
   Promise.all([stopHosting(), stopPwShare()]).finally(() => app.quit());
@@ -423,6 +426,45 @@ ipcMain.handle('att-delete', (_e, id) => {
   fs.rmSync(path.join(attDir(), id), { recursive: true, force: true });
   return true;
 });
+// ---------------------------------------------------------------- global push to talk
+// Only while in a call and only when switched on: a helper process (ptt-hook.js) watches the
+// push-to-talk key in every app. When DuoCall itself is in front, the page handles the key
+// (so typing a space in the chat doesn't open the mic).
+let ptt = null; // { proc, down }
+function stopGlobalPtt() {
+  if (!ptt) return;
+  const p = ptt;
+  ptt = null;
+  try { p.proc.kill(); } catch {}
+  if (p.down && win && !win.isDestroyed()) win.webContents.send('ptt-global', false);
+}
+ipcMain.handle('ptt-global', async (_e, code) => {
+  if (!code) { stopGlobalPtt(); return { ok: true }; }
+  if (process.platform === 'darwin' && !systemPreferences.isTrustedAccessibilityClient(false)) {
+    systemPreferences.isTrustedAccessibilityClient(true); // shows macOS's "allow in Accessibility" prompt
+    return { ok: false, reason: 'mac-permission' };
+  }
+  if (process.platform === 'linux' && !process.env.DISPLAY) return { ok: false, reason: 'no-x11' };
+  if (!ptt) {
+    const proc = utilityProcess.fork(path.join(__dirname, 'ptt-hook.js'), [], { serviceName: 'DuoCall push to talk' });
+    const p = { proc, down: false };
+    ptt = p;
+    const ready = await new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), 4000);
+      proc.on('message', (m) => {
+        if (m?.type === 'ready') { clearTimeout(t); resolve(true); }
+        if (ptt !== p || !win || win.isDestroyed()) return;
+        if (m?.type === 'down' && !win.isFocused()) { p.down = true; win.webContents.send('ptt-global', true); }
+        if (m?.type === 'up' && p.down) { p.down = false; win.webContents.send('ptt-global', false); }
+      });
+      proc.once('exit', () => { clearTimeout(t); resolve(false); if (ptt === p) stopGlobalPtt(); });
+    });
+    if (!ready) { stopGlobalPtt(); return { ok: false, reason: 'unavailable' }; }
+  }
+  ptt.proc.postMessage({ type: 'key', code });
+  return { ok: true, wayland: process.env.XDG_SESSION_TYPE === 'wayland' };
+});
+
 // Settings → Storage: how much the received files take, and a button to open the folder.
 ipcMain.handle('att-usage', () => {
   let total = 0;

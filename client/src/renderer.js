@@ -179,6 +179,8 @@ function loadSettings() {
   if (saved.sounds != null) $('callSounds').checked = saved.sounds;
   if (saved.msgSounds != null) $('msgSounds').checked = saved.msgSounds;
   if (saved.pttOn != null) $('pttOn').checked = saved.pttOn;
+  if (saved.pttGlobal != null) $('pttGlobal').checked = saved.pttGlobal;
+  st.devices = { mic: saved.micId || '', spk: saved.spkId || '', cam: saved.camId || '', names: saved.deviceNames || {} };
   if (typeof saved.pttKey === 'string' && saved.pttKey) st.pttKey = saved.pttKey;
   showPttKey();
   st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
@@ -201,6 +203,11 @@ function saveSettings() {
   s.msgSounds = $('msgSounds').checked;
   s.pttOn = $('pttOn').checked;
   s.pttKey = st.pttKey;
+  s.pttGlobal = $('pttGlobal').checked;
+  s.micId = st.devices.mic;
+  s.spkId = st.devices.spk;
+  s.camId = st.devices.cam;
+  s.deviceNames = st.devices.names;
   s.noise = st.noiseMode;
   s.theme = st.theme;
   s.clientId = st.clientId;
@@ -310,6 +317,7 @@ function createPeer(id, offerer) {
   };
 
   setupChatChannel(p);
+  applySpeaker();
 
   if (offerer) {
     pc.addTransceiver('audio', { direction: 'sendrecv' });
@@ -1067,11 +1075,20 @@ async function buildNoisePipeline(track, mode) {
 async function startMic() {
   stopMic();
   const mode = st.noiseMode;
+  const audio = { echoCancellation: true, noiseSuppression: mode === 'standard', autoGainControl: true, channelCount: 1 };
   try {
-    st.local.mic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: mode === 'standard', autoGainControl: true, channelCount: 1 },
-      video: false,
-    });
+    try {
+      const id = await deviceId('audioinput', 'mic');
+      st.local.mic = await navigator.mediaDevices.getUserMedia({
+        audio: { ...audio, ...(id ? { deviceId: { exact: id } } : {}) }, video: false,
+      });
+    } catch (e) {
+      if (!st.devices.mic) throw e;
+      console.warn('chosen microphone failed:', e.name, e.message);
+      // the chosen microphone isn't plugged in: use the default one
+      st.local.mic = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+      toast("Your chosen microphone isn't connected — using the default one");
+    }
   } catch (e) {
     console.warn('no microphone', e);
     st.local.mic = null;
@@ -1135,10 +1152,7 @@ async function toggleCam() {
     await replaceOnAll(SLOT.CAM, null);
   } else {
     try {
-      st.local.cam = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
-        audio: false,
-      });
+      st.local.cam = await openCamera();
     } catch (e) {
       alert('Camera unavailable: ' + e.message);
       return;
@@ -1148,6 +1162,19 @@ async function toggleCam() {
   }
   sendState();
   updateLayout();
+}
+
+async function openCamera() {
+  const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  if (st.devices.cam) {
+    try {
+      const id = await deviceId('videoinput', 'cam');
+      return await navigator.mediaDevices.getUserMedia({ video: { ...video, deviceId: { exact: id } }, audio: false });
+    } catch {
+      toast("Your chosen camera isn't connected — using the default one");
+    }
+  }
+  return navigator.mediaDevices.getUserMedia({ video, audio: false });
 }
 
 function screenConstraints() {
@@ -1293,6 +1320,7 @@ async function processScreenAudio(raw) {
   if (st.pwShare) return raw;
   try {
     st.echo = await EchoRemoverGraph.create(raw, {
+      sinkId: st.devices.spk,
       enabled: $('screenAec').checked,
       onStat: (s) => { st.echoStat = s; },
       onNoEcho: () => bypassEcho(),
@@ -1443,15 +1471,18 @@ const SOUNDS = {
   send: { notes: [[420, 0, 900]], peak: 0.08, len: 0.12, octave: 0, chat: true },        // "pop" when you send
 };
 const soundAt = {};
-function playSound(kind) {
+function playSound(kind, force = false) {
   const snd = SOUNDS[kind];
-  if (!snd || !$(snd.chat ? 'msgSounds' : 'callSounds').checked) return;
+  if (!snd || (!force && !$(snd.chat ? 'msgSounds' : 'callSounds').checked)) return;
   const now = performance.now();
   if (soundAt[kind] != null && now - soundAt[kind] < (snd.chat ? 150 : 700)) return; // two friends at once → one chime
   soundAt[kind] = now;
   st.soundLog?.push(kind); // tests
   try {
-    audioCtx = audioCtx || new AudioContext();
+    if (!audioCtx) {
+      audioCtx = new AudioContext();
+      if (st.devices.spk) audioCtx.setSinkId?.(st.devices.spk).catch(() => {});
+    }
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const t0 = audioCtx.currentTime + 0.02;
     const len = snd.len || 0.4;
@@ -1616,6 +1647,7 @@ async function enterCall({ urls, room, password }) {
   st.target = { urls, room, password };
   st.micOn = !$('pttOn').checked; // push to talk: mic off until the key is held
   showScreen('call');
+  syncGlobalPtt();
   $('invite').classList.toggle('hidden', !st.hosting);
   setStatus('Connecting…', 'warn');
   resetChatSession();
@@ -1710,6 +1742,7 @@ async function leave() {
   $('localCam').srcObject = null;
   $('localScreen').srcObject = null;
   stopCallTimers();
+  window.duocall?.pttGlobal?.(null).catch(() => {});
   if (st.hosting && window.duocall) await window.duocall.hostStop().catch(() => {});
   st.hosting = null;
   st.invite = null;
@@ -1866,11 +1899,179 @@ function openSettings() {
   document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden'));
   renderStorage();
   $('settings').classList.remove('hidden');
+  renderDevices().then(startMeter);
 }
 function closeSettings() {
   stopKeyPick();
+  stopMeter();
   $('settings').classList.add('hidden');
 }
+
+// ---------------------------------------------------------------- devices (Settings)
+st.devices = { mic: '', spk: '', cam: '', names: {} }; // '' = the system default; names: for matching
+
+// Device ids can change (another USB port, a browser reset): fall back to the device's name.
+async function deviceId(kind, key) {
+  const id = st.devices[key];
+  if (!id) return '';
+  let list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  if (!list.some((d) => d.deviceId === id) && list.some((d) => !d.label)) list = await listDevices(); // names hidden until allowed
+  const same = list.filter((d) => d.kind === kind);
+  if (same.some((d) => d.deviceId === id)) return id;
+  const byName = st.devices.names[key] && same.find((d) => d.label === st.devices.names[key]);
+  if (byName) {
+    st.devices[key] = byName.deviceId;
+    saveSettings();
+    return byName.deviceId;
+  }
+  return id; // not plugged in: the caller falls back to the default
+}
+const pickDevice = (key, sel) => {
+  st.devices[key] = sel.value;
+  st.devices.names[key] = sel.value ? sel.selectedOptions[0].textContent : '';
+  saveSettings();
+};
+async function listDevices() {
+  let list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+  if (list.some((d) => d.kind === 'audioinput' && !d.label)) {
+    // names only show after the first microphone permission: ask once, quietly
+    try {
+      const tmp = await navigator.mediaDevices.getUserMedia({ audio: true });
+      tmp.getTracks().forEach((t) => t.stop());
+      list = await navigator.mediaDevices.enumerateDevices();
+    } catch {}
+  }
+  return list;
+}
+function fillDevices(sel, list, kind, key, word) {
+  const current = st.devices[key];
+  sel.textContent = '';
+  const def = el('option', null, 'System default');
+  def.value = '';
+  sel.append(def);
+  list.filter((d) => d.kind === kind && d.deviceId && !['default', 'communications'].includes(d.deviceId))
+    .forEach((d, i) => { const o = el('option', null, d.label || `${word} ${i + 1}`); o.value = d.deviceId; sel.append(o); });
+  const byId = [...sel.options].find((o) => o.value && o.value === current);
+  const byName = [...sel.options].find((o) => o.value && o.textContent === st.devices.names[key]);
+  const hit = byId || (current && byName);
+  if (hit && hit.value !== current) { st.devices[key] = hit.value; saveSettings(); }
+  sel.value = hit ? hit.value : '';
+}
+async function renderDevices() {
+  const list = await listDevices();
+  fillDevices($('micDevice'), list, 'audioinput', 'mic', 'Microphone');
+  fillDevices($('spkDevice'), list, 'audiooutput', 'spk', 'Speakers');
+  fillDevices($('camDevice'), list, 'videoinput', 'cam', 'Camera');
+  $('spkDevice').disabled = !('setSinkId' in HTMLMediaElement.prototype);
+}
+const inCall = () => !$('call').classList.contains('hidden');
+
+// Everything DuoCall plays goes to the chosen speakers: friends' voices and screen sound,
+// the chimes, and the echo remover's playback.
+function applySpeaker() {
+  const id = st.devices.spk;
+  if (id && !applySpeaker.checked) { // once per run: re-find the speakers by name if their id changed
+    applySpeaker.checked = true;
+    deviceId('audiooutput', 'spk').then((fresh) => { if (fresh !== id) applySpeaker(); });
+  }
+  for (const a of document.querySelectorAll('#audioSinks audio')) if (a.sinkId !== id) a.setSinkId?.(id).catch(() => {});
+  if (audioCtx && audioCtx.sinkId !== id) audioCtx.setSinkId?.(id).catch(() => {});
+  if (st.echo?.ctx && st.echo.ctx.sinkId !== id) st.echo.ctx.setSinkId?.(id).catch(() => {});
+}
+
+$('micDevice').onchange = async () => {
+  pickDevice('mic', $('micDevice'));
+  startMeter();
+  if (!inCall() || !st.local.mic) return;
+  const old = { noise: st.noise, mic: st.local.mic };
+  st.noise = null; st.local.mic = null; // keep the old one going until the new one is ready
+  await startMic();
+  if (st.local.mic) for (const t of st.local.mic.getAudioTracks()) t.enabled = st.micOn;
+  await replaceOnAll(SLOT.AUDIO, st.micSend);
+  old.noise?.close();
+  old.mic?.getTracks().forEach((t) => t.stop());
+  updateLayout();
+};
+$('camDevice').onchange = async () => {
+  pickDevice('cam', $('camDevice'));
+  if (!inCall() || !st.local.cam) return;
+  const old = st.local.cam;
+  try { st.local.cam = await openCamera(); } catch (e) { toast('Camera unavailable: ' + e.message); return; }
+  $('localCam').srcObject = st.local.cam;
+  await replaceOnAll(SLOT.CAM, st.local.cam.getVideoTracks()[0]);
+  old.getTracks().forEach((t) => t.stop());
+};
+$('spkDevice').onchange = () => {
+  pickDevice('spk', $('spkDevice'));
+  if (audioCtx) audioCtx.setSinkId?.(st.devices.spk).catch(() => {});
+  applySpeaker();
+};
+$('btnSpkTest').onclick = () => { applySpeaker(); playSound('open', true); };
+navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (!$('settings').classList.contains('hidden')) renderDevices(); });
+
+// Mic test: a level bar for the chosen microphone while Settings is open (its own capture,
+// so it also moves when you're muted).
+let meter = null;
+async function startMeter() {
+  stopMeter();
+  const m = { stopped: false };
+  meter = m;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        ...(st.devices.mic ? { deviceId: { ideal: await deviceId('audioinput', 'mic') } } : {}) },
+    });
+  } catch { return; }
+  if (m.stopped || meter !== m) { stream.getTracks().forEach((t) => t.stop()); return; }
+  m.stream = stream;
+  m.ctx = new AudioContext();
+  const an = m.ctx.createAnalyser();
+  an.fftSize = 1024;
+  m.ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize);
+  const tick = () => {
+    if (m.stopped) return;
+    an.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    const db = 20 * Math.log10(Math.sqrt(sum / buf.length) + 1e-9); // -60 dB … 0 dB → 0 … 100 %
+    $('micMeter').style.width = `${Math.max(0, Math.min(100, (db + 60) * (100 / 60))).toFixed(0)}%`;
+    m.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function stopMeter() {
+  if (!meter) return;
+  meter.stopped = true;
+  cancelAnimationFrame(meter.raf);
+  meter.stream?.getTracks().forEach((t) => t.stop());
+  meter.ctx?.close().catch(() => {});
+  meter = null;
+  $('micMeter').style.width = '0%';
+}
+
+// Push to talk in other apps (games): a key watcher in the main process, only during calls.
+async function syncGlobalPtt() {
+  if (!window.duocall?.pttGlobal) return;
+  const want = $('pttOn').checked && $('pttGlobal').checked && inCall();
+  if (!want) { await window.duocall.pttGlobal(null).catch(() => {}); return setPttHint(); }
+  const r = await window.duocall.pttGlobal(st.pttKey).catch(() => ({ ok: false, reason: 'unavailable' }));
+  setPttHint(r);
+  if (!r.ok && r.reason !== 'mac-permission') toast("Push to talk in other apps couldn't start — it still works while DuoCall is in front");
+}
+function setPttHint(r) {
+  const h = $('pttHint');
+  if (!$('pttOn').checked || !$('pttGlobal').checked) h.textContent = 'Works while the DuoCall window is in front.';
+  else if (!r || r.ok) h.textContent = r?.wayland ? 'Works in every app during calls. On Wayland, only while an X11 app is in front.'
+    : 'Works in every app, only while you are in a call.';
+  else if (r.reason === 'mac-permission') h.textContent = 'macOS needs a permission: System Settings → Privacy & Security → Accessibility → switch DuoCall on. Then switch this off and on again.';
+  else if (r.reason === 'no-x11') h.textContent = 'Not available on this desktop (Wayland without X11). Works while DuoCall is in front.';
+  else h.textContent = "Couldn't start on this computer. Works while DuoCall is in front.";
+}
+$('pttGlobal').onchange = () => { saveSettings(); syncGlobalPtt(); };
+window.duocall?.onPttGlobal?.((down) => { if (pttOn()) setMicLive(down); });
+if (!isElectron) $('pttGlobalRow').classList.add('hidden');
 
 function renderFriendVols() {
   const box = $('friendVols');
@@ -1937,13 +2138,14 @@ $('pttKey').onclick = () => {
   keyPick = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.code !== 'Escape') { st.pttKey = e.code; saveSettings(); }
+    if (e.code !== 'Escape') { st.pttKey = e.code; saveSettings(); syncGlobalPtt(); }
     stopKeyPick();
   };
   document.addEventListener('keydown', keyPick, true);
 };
 $('pttOn').onchange = () => {
   saveSettings();
+  syncGlobalPtt();
   if ($('call').classList.contains('hidden')) return;
   if ($('pttOn').checked) setMicLive(false);
   else toast('Push to talk is off. Your mic is muted — press M to unmute.');

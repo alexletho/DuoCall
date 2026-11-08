@@ -1,0 +1,5 @@
+[
+  {"id": "legacy-1", "a": "friend-borya", "n": "Borya", "t": 1790000000000, "x": "old message from Borya"},
+  {"id": "legacy-2", "a": "friend-vanya", "n": "Vanya", "t": 1790000100000, "x": "old message from Vanya"},
+  {"id": "legacy-3", "a": "friend-borya", "n": "Borya", "t": 1790000200000, "x": "another old one from Borya"}
+]
