@@ -32,6 +32,7 @@ function createWindow() {
     minHeight: 480,
     backgroundColor: '#111214',
     title: 'DuoCall',
+    icon: path.join(__dirname, 'build', 'icon.png'), // Linux taskbar / AppImage window icon
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Minimal 1:1 calls with 1080p60 screen sharing",
   "main": "main.js",
@@ -23,7 +23,8 @@
       "preload.js",
       "signaling.js",
       "upnp.js",
-      "src/**/*"
+      "src/**/*",
+      "build/icon.png"
     ],
     "directories": {
       "buildResources": "build",
@@ -64,7 +65,7 @@
           ]
         }
       ],
-      "icon": "build/icon.png",
+      "icon": "build/icons",
       "category": "Network",
       "executableName": "duocall",
       "synopsis": "Звонки и шаринг экрана на двоих",

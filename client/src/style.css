@@ -43,7 +43,9 @@ button.toggle.live { background: var(--accent); border-color: var(--accent); col
   width: min(420px, 100%); background: var(--panel); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 24px; display: grid; gap: 14px;
 }
-.card h1 { margin: 0; font-size: 24px; }
+.card h1 { margin: 0; font-size: 24px; text-align: center; }
+.card > p.muted:first-of-type { text-align: center; }
+.logo { display: block; margin: -4px auto -6px; border-radius: 22px; }
 .card p { margin: -8px 0 4px; }
 label { display: grid; gap: 6px; font-size: 13px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
