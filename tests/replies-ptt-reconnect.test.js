@@ -1,4 +1,4 @@
-// 1.0.4 browser tests: replies, push to talk, friend volume, auto-reconnect.
+// Browser tests: replies, push to talk, friend volume, auto-reconnect.
 const path = require('path');
 const L = require('./lib');
 const { chromium } = L;

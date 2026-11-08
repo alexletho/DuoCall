@@ -34,7 +34,7 @@ const launch = (env = {}) => L.launchElectron({ userData: env.DUOCALL_USER_DATA 
 
   console.log('version check');
   const tA = await A.evaluate(() => [...window.__duocall.peers.values()].map((p) => p.verWarn || '').join('|'));
-  check('A is told Vanya runs another version', /Vanya has DuoCall 1\.0\.2, you have 1\.0\.\d+/.test(tA), tA);
+  check('A is told Vanya runs another version', /Vanya has DuoCall 1\.0\.2, you have \d+\.\d+\.\d+/.test(tA), tA);
   check('no warning about Borya (same version)', !/Borya has/.test(tA));
   check('⚠️ on Vanya\'s card', await A.evaluate(() => [...window.__duocall.peers.values()].some((p) => p.remote.name === 'Vanya' && p.dom.flags.textContent.includes('⚠️'))));
 

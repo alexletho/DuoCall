@@ -832,7 +832,7 @@ function useSocket(ws) {
     }
     updateLayout();
   };
-  // Keep-alive: a dead network can leave a socket "open" for minutes. Servers from 1.0.4 on
+  // Keep-alive: a dead network can leave a socket "open" for minutes. Servers from 1.1 on
   // answer pings; with an older host we never time out (no pong ever comes).
   st.lastRx = performance.now();
   st.pongSeen = false;

@@ -41,9 +41,12 @@ async function person(browser, name, viewport = { width: 1280, height: 800 }) {
   return p;
 }
 
+// DUOCALL_EXE=<packaged binary> tests a built app (e.g. client/dist/linux-unpacked/duocall-bin)
+// instead of the source folder.
 function electronPath() {
-  return require(path.join(CLIENT, 'node_modules', 'electron'));
+  return process.env.DUOCALL_EXE || require(path.join(CLIENT, 'node_modules', 'electron'));
 }
+const appDir = () => (process.env.DUOCALL_EXE ? [] : [CLIENT]);
 
 // The real app with its own data folder. Returns { app, win, userData }.
 // fakeMedia: fake camera / mic / screen (default). Off = the real screen is captured.
@@ -51,7 +54,7 @@ async function launchApp({ userData = tmpDir('app'), env = {}, args = [], fakeMe
   const extra = process.platform === 'linux' ? ['--no-sandbox', '--gtk-version=3'] : [];
   const app = await _electron.launch({
     executablePath: electronPath(),
-    args: [CLIENT, ...extra, '--no-proxy-server', ...(fakeMedia ? MEDIA_FLAGS : MEDIA_FLAGS.slice(2)), ...args],
+    args: [...appDir(), ...extra, '--no-proxy-server', ...(fakeMedia ? MEDIA_FLAGS : MEDIA_FLAGS.slice(2)), ...args],
     env: { ...cleanEnv(), DUOCALL_USER_DATA: userData, ...env },
   });
   const win = await app.firstWindow();
@@ -64,7 +67,7 @@ function launchElectron({ userData = tmpDir('app'), env = {}, args = [] } = {}) 
   const extra = process.platform === 'linux' ? ['--no-sandbox', '--gtk-version=3'] : [];
   return _electron.launch({
     executablePath: electronPath(),
-    args: [CLIENT, ...extra, '--no-proxy-server', ...MEDIA_FLAGS, ...args],
+    args: [...appDir(), ...extra, '--no-proxy-server', ...MEDIA_FLAGS, ...args],
     env: { ...cleanEnv(), ...env, DUOCALL_USER_DATA: userData },
   });
 }

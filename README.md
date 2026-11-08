@@ -190,7 +190,7 @@ after an update signed with a different key.
 
 ## Changelog
 
-**1.0.4** — Settings window (⚙): sounds, push to talk, storage; a volume slider per friend in the 🔊 menu;
+**1.1.0** — Settings window (⚙): sounds, push to talk, storage; a volume slider per friend in the 🔊 menu;
 a clear message when the host's app crashes; choose microphone / speakers / camera with a mic test; push to talk in
 other apps (games); a picture viewer; tests in the project (`tests/run-all.sh`); auto-reconnect with "Retry now";
 "Open room again" after the host leaves; replies; version check between friends; tidier chat and Advanced section.

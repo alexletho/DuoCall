@@ -474,7 +474,7 @@ function checkVersion(p, ver) {
   const mine = st.appVersion;
   if (!mine || mine === 'web' || ver === 'web' || ver === mine) { p.verWarn = null; return; }
   const name = st.profiles[p.clientId]?.n || 'Your friend';
-  p.verWarn = ver ? `${name} has DuoCall ${ver}, you have ${mine}` : `${name} has an older DuoCall (before 1.0.4)`;
+  p.verWarn = ver ? `${name} has DuoCall ${ver}, you have ${mine}` : `${name} has an older DuoCall (before 1.1)`;
   const key = `${p.clientId}|${ver}`;
   if (!(st.verWarned ||= new Set()).has(key)) { // once per friend, not on every reconnect
     st.verWarned.add(key);

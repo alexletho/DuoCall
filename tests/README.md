@@ -16,6 +16,8 @@ tests/run-all.sh crash       # only tests whose name contains "crash"
 runs each `*.test.js`, and writes logs and screenshots to `tests/out/`. On Linux without a screen
 it wraps the tests in `xvfb-run` (`apt install xvfb`).
 
+To test a built app instead of the source: `DUOCALL_EXE=client/dist/linux-unpacked/duocall-bin tests/run-all.sh`.
+
 The app tests start DuoCall with a temporary data folder (`DUOCALL_USER_DATA`), so they never
 touch your real chat history, files or settings.
 
