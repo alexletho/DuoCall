@@ -190,6 +190,8 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.0.4** — Settings window (⚙): sounds, push to talk, each friend's volume, storage; auto-reconnect with "Retry now";
+"Open room again" after the host leaves; replies; version check between friends; tidier chat and Advanced section.
 **1.0.3** — edit and delete messages, message sounds, received-files size limit, clearer chat-switch notes,
 faster chat saving, smaller app (English-only Chromium), less CPU while minimized.
 **1.0.2** — join/leave/room sounds; when the host leaves, the others keep talking; a chat is strictly the people in the call.
@@ -209,9 +211,26 @@ Up to three people can be in a room; a fourth gets "the room is full". Everyone 
 **Who comes and goes** (A is the host, B and C are guests):
 - B or C leaves and comes back — any number of times, as long as A's room is open. Each comes back into the chat of whoever is there.
 - **The host leaves** — the room lives in the host's app, so nobody new can join any more. Whoever is still in the call
-  stays connected and keeps talking and chatting (the status says "room closed to new people"). To call again, someone starts a new room.
+  stays connected and keeps talking and chatting (the status says "room closed to new people"). Anyone still there who uses
+  the app gets an **"Open room again"** button: it opens a new room on their computer, copies its invite code, and the others
+  in the call move over by themselves (a second or two of silence). Send the new code to whoever left.
+- **Your connection drops** (Wi-Fi blinks, laptop sleeps): a bar says "Connection lost" and DuoCall tries to get back in
+  every minute, 3 times, then stops. **"Retry now"** tries at once, also after the 3 tries. Your mic, camera and sharing stay on.
+- **Different versions:** when a friend runs another DuoCall version you get a notice and a ⚠️ on their tile — update both.
 - Sounds: a chime when you start a room, when someone joins and when someone leaves; a soft pop when you send a message and a
-  chime when one arrives. Both kinds can be switched off in the volume menu (🔊).
+  chime when one arrives. Both kinds can be switched off in Settings (⚙).
+
+## Settings (⚙)
+
+The gear button (top right, on the start screen and in a call):
+- **Sounds** — join/leave chimes and message sounds, each on or off.
+- **Push to talk** — the mic stays off until you hold a key (Space by default; click the key button and press another key to
+  change it). Works while the DuoCall window is in front: other apps can't pass key releases to DuoCall without special permissions.
+  While it's on, M shows a hint instead of unmuting.
+- **Friends' volume** — a slider for each person in the call, remembered for next time (on top of the main "Voices" volume).
+- **Storage** — how much the received files may take (500 MB / 2 GB / 10 GB / no limit), how much they use now, and "Open folder".
+
+The less common options (TURN server, video codec, your own signaling server) stay under **Advanced** on the start screen.
 
 If several people share a screen at once, the viewer has one screen on the stage and the rest as small tiles on the side. Click a tile to swap.
 
@@ -241,6 +260,9 @@ but only from the chats you share. The chat shows the latest 150 messages; the r
 **Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
 ~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
 
+**Replies.** Hover any message and click ↩. A bar above the input shows what you're answering (Esc or ✕ cancels).
+The reply shows a small quote of the original; click it to jump there. If the original is edited or deleted, the quote follows.
+
 **Edit and delete.** Hover your own message: ✎ edits it (Enter saves, Esc cancels), 🗑 deletes it for everyone.
 An edited message shows "edited · see original" — click it to see the text before the edit. A deleted message becomes a grey
 "Message deleted" line, and a deleted file is removed from friends' attachments folders (never the original you sent from).
@@ -257,7 +279,7 @@ Hovering a reaction shows who reacted.
   on Linux `~/.config/DuoCall`). Files you send are taken from where they lie, without copying.
 - If you weren't in the room when a file was sent, it arrives in the history with a "Download" button: the app asks for it from
   anyone from that chat who is currently online and has it.
-- **Size limit for received files:** Advanced → "Received files": keep up to 500 MB / 2 GB (default) / 10 GB / no limit.
+- **Size limit for received files:** Settings (⚙) → Storage: keep up to 500 MB / 2 GB (default) / 10 GB / no limit.
   When the folder is full, the oldest received files are removed; their messages stay, with a "Download" button while a friend
   still has the file. Files you sent are never touched.
 - Measured: 190 MB over a local network in 4.5 s, the app's memory grows by ~120 MB at most (the file is written to disk in pieces).

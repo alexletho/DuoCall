@@ -10,6 +10,8 @@
 //   ← {type:'peer-joined', id}                 to everyone else
 //   ← {type:'peer-left', id}
 //   → {…, to:id}  relayed to that peer as {…, from:myId}; without `to` — to everyone else.
+//   → {type:'ping'} ← {type:'pong'}          client keep-alive (spots a dead connection fast)
+//   ← {type:'room-closed'}                   the host closed the room (not a network problem)
 // Clients wrap everything they send to each other in AES-GCM boxes keyed by the same secret,
 // so this server (and anyone on the network) can neither read nor alter offers/answers.
 // The same file is used by the app (embedded server) and by ../server (standalone).
@@ -87,6 +89,7 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
         return;
       }
       if (msg.type === 'leave') return leave(ws);
+      if (msg.type === 'ping') return send(ws, { type: 'pong' });
       if (!ws.room) return;
 
       const peers = rooms.get(ws.room);
@@ -118,9 +121,12 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
         port: server.address().port,
         close: () => new Promise((r) => {
           clearInterval(timer);
-          for (const ws of wss.clients) ws.terminate();
+          // say goodbye first, so guests know the host left on purpose (no reconnecting)
+          for (const ws of wss.clients) send(ws, { type: 'room-closed' });
+          for (const ws of wss.clients) ws.close();
+          setTimeout(() => { for (const ws of wss.clients) ws.terminate(); }, 300);
           wss.close();
-          server.close(() => r());
+          setTimeout(() => server.close(() => r()), 350);
         }),
       });
     });

@@ -10,7 +10,10 @@
 <body>
   <!-- ===== Start screen ===== -->
   <section id="join" class="screen">
-    <button id="btnThemeJoin" class="top-btn icon-only corner" title="Colors"><span class="ico" data-icon="palette"></span></button>
+    <div class="corner">
+      <button id="btnSettingsJoin" class="top-btn icon-only" title="Settings"><span class="ico" data-icon="gear"></span></button>
+      <button id="btnThemeJoin" class="top-btn icon-only" title="Colors"><span class="ico" data-icon="palette"></span></button>
+    </div>
     <div class="join-wrap">
       <div class="brand">
         <img src="logo.png" class="logo" alt="" width="112" height="112" />
@@ -45,6 +48,7 @@
 
         <details class="advanced">
           <summary>Advanced</summary>
+          <div class="adv-body">
           <label class="field"><span>TURN server <em>— only if a direct connection fails</em></span>
             <input id="turnUrl" placeholder="turn:example.com:3478" />
           </label>
@@ -68,14 +72,6 @@
             <input id="screenAec" type="checkbox" checked />
             <span>Remove the call from my shared sound, so friends don't hear themselves</span>
           </label>
-          <label class="field"><span>Received files <em>— the oldest are removed when the folder is full</em></span>
-            <select id="filesLimit">
-              <option value="500">Keep up to 500 MB</option>
-              <option value="2048" selected>Keep up to 2 GB</option>
-              <option value="10240">Keep up to 10 GB</option>
-              <option value="0">No limit</option>
-            </select>
-          </label>
           <div class="subhead">Your own server</div>
           <label class="field"><span>Server address</span>
             <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
@@ -85,6 +81,7 @@
             <label class="field"><span>Password</span><input id="password" type="password" autocomplete="off" /></label>
           </div>
           <button id="btnJoinServer" class="btn">Connect to server</button>
+          </div>
         </details>
       </div>
       <p id="version" class="version"></p>
@@ -100,6 +97,7 @@
       <span class="spacer"></span>
       <button id="btnSecurity" class="top-btn" title="Encryption and safety codes"><span class="ico" data-icon="shield"></span><span class="lbl">Encrypted</span></button>
       <button id="btnThemeCall" class="top-btn icon-only" title="Colors"><span class="ico" data-icon="palette"></span></button>
+      <button id="btnSettingsCall" class="top-btn icon-only" title="Settings"><span class="ico" data-icon="gear"></span></button>
       <span id="invite" class="invite hidden">
         <span id="inviteInfo" class="invite-info"></span>
         <button id="btnCopyInvite" class="btn small primary"><span class="ico" data-icon="copy"></span><span class="lbl">Copy invite</span></button>
@@ -115,6 +113,13 @@
       <div id="stageScreen" class="stage-screen hidden"></div>
       <pre id="stats" class="stats hidden"></pre>
       <button id="btnFull" class="fullbtn hidden" title="Full screen (F)"><span class="ico" data-icon="expand"></span><span class="lbl">Full screen</span></button>
+      <div id="netBanner" class="net-banner hidden" role="status">
+        <span id="netText"></span>
+        <span class="net-actions">
+          <button id="btnRetry" class="btn small primary hidden">Retry now</button>
+          <button id="btnReopen" class="btn small primary hidden">Open room again</button>
+        </span>
+      </div>
       <div id="toasts" class="toasts"></div>
     </main>
 
@@ -134,6 +139,10 @@
       </div>
       <div id="chatList" class="chat-list">
         <div id="chatEmpty" class="chat-empty">No messages yet.<br />Say hi 👋</div>
+      </div>
+      <div id="replyBar" class="reply-bar hidden">
+        <div class="reply-info"><span class="reply-label">Replying to <b id="replyName"></b></span><span id="replyText" class="reply-text"></span></div>
+        <button id="replyCancel" class="icon-btn" title="Cancel reply (Esc)"><span class="ico" data-icon="close"></span></button>
       </div>
       <div class="chat-input">
         <button id="btnAttach" class="icon-btn attach" title="Send a file (up to 200 MB) — or drop / paste it here"><span class="ico" data-icon="clip"></span></button>
@@ -198,14 +207,7 @@
         <div class="pop-title">Volume</div>
         <label class="slider-row"><span>Voices</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1" /></label>
         <label class="slider-row" id="screenVolumeWrap"><span>Shared screen</span><input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" /></label>
-        <label class="switch-row">
-          <span>Join &amp; leave sounds<small>When friends come and go</small></span>
-          <input id="callSounds" type="checkbox" class="switch" checked />
-        </label>
-        <label class="switch-row">
-          <span>Message sounds<small>When you send and get messages</small></span>
-          <input id="msgSounds" type="checkbox" class="switch" checked />
-        </label>
+        <p class="pop-hint">Each friend's volume, sounds and push-to-talk are in Settings (⚙).</p>
       </div>
     </footer>
   </section>
@@ -244,6 +246,63 @@
         <span class="spacer"></span>
         <button id="permOpen" class="btn">Open System Settings</button>
         <button id="permRelaunch" class="btn primary">Restart DuoCall</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Settings ===== -->
+  <div id="settings" class="modal hidden">
+    <div class="modal-card narrow settings-card">
+      <div class="modal-head">
+        <h2>Settings</h2>
+        <span class="spacer"></span>
+        <button id="settingsClose" class="icon-btn" title="Close (Esc)"><span class="ico" data-icon="close"></span></button>
+      </div>
+      <div class="settings-body">
+        <section class="set-sec">
+          <h3>Sounds</h3>
+          <label class="switch-row">
+            <span>Join &amp; leave sounds<small>When you start a room and when friends come and go</small></span>
+            <input id="callSounds" type="checkbox" class="switch" checked />
+          </label>
+          <label class="switch-row">
+            <span>Message sounds<small>When you send and get messages</small></span>
+            <input id="msgSounds" type="checkbox" class="switch" checked />
+          </label>
+        </section>
+        <section class="set-sec">
+          <h3>Push to talk</h3>
+          <label class="switch-row">
+            <span>Push to talk<small>Your mic stays off until you hold the key</small></span>
+            <input id="pttOn" type="checkbox" class="switch" />
+          </label>
+          <div class="set-row">
+            <span>Key</span>
+            <button id="pttKey" class="btn small key-btn" title="Click, then press the key you want">Space</button>
+          </div>
+          <p class="pop-hint">Works while the DuoCall window is in front.</p>
+        </section>
+        <section class="set-sec">
+          <h3>Friends' volume</h3>
+          <div id="friendVols" class="friend-vols"></div>
+        </section>
+        <section class="set-sec">
+          <h3>Storage</h3>
+          <label class="field"><span>Received files</span>
+            <select id="filesLimit">
+              <option value="500">Keep up to 500 MB</option>
+              <option value="2048" selected>Keep up to 2 GB</option>
+              <option value="10240">Keep up to 10 GB</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
+          <div class="set-row">
+            <span id="storageUsed" class="set-muted"></span>
+            <button id="btnOpenFiles" class="btn small">Open folder</button>
+          </div>
+          <p class="pop-hint">When the folder is full, the oldest received files are removed. Their messages stay, and you can
+            download a file again while a friend still has it. Files you sent are never touched.</p>
+        </section>
       </div>
     </div>
   </div>

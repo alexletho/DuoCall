@@ -49,6 +49,7 @@ const ICON_PATHS = {
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
   shield: '<path d="M12 21.5s7.5-3.4 7.5-9.6V5.6L12 2.5 4.5 5.6v6.3c0 6.2 7.5 9.6 7.5 9.6z"/><path d="M8.8 12l2.2 2.2 4.3-4.4"/>',
   palette: '<path d="M12 2.5a9.5 9.5 0 0 0 0 19c1.3 0 2-.9 2-1.9 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.2a4.5 4.5 0 0 0 4.5-4.5c0-4.5-4.3-8.2-9.5-8.2z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="15.5" cy="8" r="1.2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   clip: '<path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
 };
 function iconSvg(name) {
@@ -177,6 +178,9 @@ function loadSettings() {
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
   if (saved.sounds != null) $('callSounds').checked = saved.sounds;
   if (saved.msgSounds != null) $('msgSounds').checked = saved.msgSounds;
+  if (saved.pttOn != null) $('pttOn').checked = saved.pttOn;
+  if (typeof saved.pttKey === 'string' && saved.pttKey) st.pttKey = saved.pttKey;
+  showPttKey();
   st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
   st.theme = saved.theme && typeof saved.theme === 'object' ? saved.theme : { mode: 'dark', accent: 'tangerine' };
   applyTheme();
@@ -195,6 +199,8 @@ function saveSettings() {
   s.screenAec = $('screenAec').checked;
   s.sounds = $('callSounds').checked;
   s.msgSounds = $('msgSounds').checked;
+  s.pttOn = $('pttOn').checked;
+  s.pttKey = st.pttKey;
   s.noise = st.noiseMode;
   s.theme = st.theme;
   s.clientId = st.clientId;
@@ -257,7 +263,7 @@ class Peer {
 
     const voice = el('audio'); voice.autoplay = true;
     const screenAudio = el('audio'); screenAudio.autoplay = true;
-    voice.volume = Number($('volume').value);
+    voice.volume = Number($('volume').value); // per-friend level applied once we know who it is
     screenAudio.volume = Number($('screenVolume').value);
     $('audioSinks').append(voice, screenAudio);
 
@@ -298,7 +304,7 @@ function createPeer(id, offerer) {
     if (pc.connectionState === 'connected') {
       sendState(id);
       applySenderParams();
-      if (!p.wasConnected) { p.wasConnected = true; playSound('join'); }
+      p.wasConnected = true; // the join chime plays when their profile arrives (see onProfile)
     }
     updateLayout();
   };
@@ -497,7 +503,8 @@ function updatePeerCard(p) {
   const d = p.dom;
   const r = p.remote;
   d.nameEl.textContent = p.connected ? p.name : (r.name ? r.name + ' · connecting…' : 'Connecting…');
-  d.flags.textContent = (p.connected && !r.mic ? ' 🔇' : '') + (r.screen ? ' 🖥' : '');
+  d.flags.textContent = (p.connected && !r.mic ? ' 🔇' : '') + (r.screen ? ' 🖥' : '') + (p.verWarn ? ' ⚠️' : '');
+  d.flags.title = p.verWarn || '';
   if (p.avatar) {
     if (d.avatar.dataset.src !== p.avatar) {
       d.avatar.dataset.src = p.avatar;
@@ -578,7 +585,8 @@ function updateLayout() {
   grid.dataset.count = String(peers.length);
   $('placeholder').classList.toggle('hidden', peers.length > 0 || !!self);
   $('placeholderText').textContent = st.ws ? 'Waiting for friends…'
-    : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
+    : st.net ? 'Connection lost' : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
+  renderNet();
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
   $('tileLocalScreen').classList.toggle('active', !!st.local.screen);
@@ -590,6 +598,8 @@ function updateLayout() {
     if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · ${count}`, 'ok');
     else if (peers.length) setStatus(`Connecting… · ${count}`, 'warn');
     else setStatus(`Waiting for friends · ${count}`, 'warn');
+  } else if (st.net) {
+    setStatus(st.net.busy ? 'Reconnecting…' : 'Connection lost', 'bad');
   } else if (st.roomClosed) {
     if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · room closed to new people`, 'ok');
     else if (st.hosting) setStatus('Room server stopped', 'bad');
@@ -603,7 +613,9 @@ function updateLayout() {
   mic.disabled = !st.local.mic;
   mic.classList.toggle('off', !!st.local.mic && !st.micOn);
   setIcon(mic, st.local.mic && st.micOn ? 'mic' : 'micOff');
-  mic.title = !st.local.mic ? 'No microphone found' : st.micOn ? 'Mute (M)' : 'Unmute (M)';
+  mic.title = !st.local.mic ? 'No microphone found' : pttOn() ? `Push to talk: hold ${keyLabel(st.pttKey)}`
+    : st.micOn ? 'Mute (M)' : 'Unmute (M)';
+  mic.classList.toggle('ptt', pttOn());
   const cam = $('btnCam');
   cam.classList.toggle('on', !!st.local.cam);
   setIcon(cam, st.local.cam ? 'cam' : 'camOff');
@@ -618,7 +630,7 @@ function updateLayout() {
   const canChat = peers.some((p) => p.dc?.readyState === 'open' && p.clientId);
   $('btnAttach').disabled = !canChat;
   $('chatInput').disabled = !canChat;
-  $('chatInput').placeholder = canChat ? 'Message…' : 'Chat opens when a friend joins';
+  $('chatInput').placeholder = canChat ? 'Message…' : 'Waiting for a friend…';
   $('chatBadge').textContent = st.unread > 99 ? '99+' : String(st.unread);
   $('chatBadge').classList.toggle('hidden', !st.unread);
   if (st.unread !== st.shownUnread) {
@@ -776,23 +788,48 @@ function useSocket(ws) {
   st.rxChain = Promise.resolve();
   st.txChain = Promise.resolve();
   st.badBoxes = 0;
+  st.hostClosed = false;
   ws.onerror = null;
   ws.onclose = () => {
     if (st.ws !== ws || st.leaving) return;
     st.ws = null;
-    st.roomClosed = true;
-    // The room server lives in the host's app, so it's gone when the host leaves. Everyone
-    // else is connected directly, so they keep talking — only nobody new can join.
-    for (const p of [...st.peers.values()]) {
-      if (p.pc?.connectionState !== 'connected' || p.dc?.readyState !== 'open') removePeer(p.id);
+    clearInterval(st.pingTimer);
+    if (st.hostClosed || st.hosting) {
+      // The room server lives in the host's app, so it's gone when the host leaves. Everyone
+      // else is connected directly, so they keep talking — only nobody new can join.
+      st.roomClosed = true;
+      for (const p of [...st.peers.values()]) {
+        if (p.pc?.connectionState !== 'connected' || p.dc?.readyState !== 'open') removePeer(p.id);
+      }
+      if (st.peers.size) toast('The host left, so the room is closed to new people. You can keep talking.');
+    } else {
+      connectionLost(); // our network dropped (or the host's app crashed): try to get back in
     }
-    if (st.peers.size) toast('The host left, so the room is closed to new people. You can keep talking.');
     updateLayout();
   };
+  // Keep-alive: a dead network can leave a socket "open" for minutes. Servers from 1.0.4 on
+  // answer pings; with an older host we never time out (no pong ever comes).
+  st.lastRx = performance.now();
+  st.pongSeen = false;
+  clearInterval(st.pingTimer);
+  st.pingTimer = setInterval(() => {
+    if (st.ws !== ws) return clearInterval(st.pingTimer);
+    if (st.pongSeen && performance.now() - st.lastRx > 30000) {
+      const h = ws.onclose;
+      ws.onclose = null;
+      ws.close();
+      h?.();
+      return;
+    }
+    sendServer({ type: 'ping' });
+  }, 10000);
   const PEER_TYPES = new Set(['offer', 'answer', 'ice', 'state']);
   ws.onmessage = (e) => {
     let msg;
     try { msg = JSON.parse(e.data); } catch { return; }
+    st.lastRx = performance.now();
+    if (msg.type === 'pong') { st.pongSeen = true; return; }
+    if (msg.type === 'room-closed') { st.hostClosed = true; return; }
     // handle strictly in order (unsealing is async)
     st.rxChain = (st.rxChain || Promise.resolve()).then(async () => {
       if (st.ws !== ws) return;
@@ -839,6 +876,8 @@ async function onSignal(msg) {
       }
       st.myId = msg.id;
       st.maxPeers = msg.max || 3;
+      st.joinWait?.resolve();
+      st.joinWait = null;
       if (st.hosting) playSound('open');
       // We are the newcomer: everyone already inside will send us an offer.
       for (const id of msg.peers) createPeer(id, false);
@@ -888,6 +927,7 @@ async function onSignal(msg) {
         'no-room': 'No room name given',
         'old-version': 'The host has a newer DuoCall — please update',
       }[msg.error] || msg.error;
+      if (st.joinWait) { st.joinWait.reject(new Error(text)); st.joinWait = null; break; } // reconnecting
       await leave();
       joinError(text);
       break;
@@ -1062,6 +1102,7 @@ function syncNoiseSeg() {
 
 function toggleMic() {
   if (!st.local.mic) return;
+  if (pttOn()) { toast(`Push to talk is on: hold ${keyLabel(st.pttKey)} to talk. You can turn it off in Settings (⚙).`); return; }
   st.micOn = !st.micOn;
   for (const t of st.local.mic.getAudioTracks()) t.enabled = st.micOn;
   sendState();
@@ -1552,7 +1593,9 @@ async function enterCall({ urls, room, password }) {
   st.settings = saveSettings();
   st.leaving = false;
   st.roomClosed = false;
-  st.micOn = true;
+  st.net = null;
+  st.target = { urls, room, password };
+  st.micOn = !$('pttOn').checked; // push to talk: mic off until the key is held
   showScreen('call');
   $('invite').classList.toggle('hidden', !st.hosting);
   setStatus('Connecting…', 'warn');
@@ -1577,12 +1620,7 @@ async function hostRoom() {
   btn.textContent = 'Starting…';
   joinError('');
   try {
-    const [info, publicIp] = await Promise.all([window.duocall.hostStart(), stunPublicIp()]);
-    if (publicIp && !info.addrs.some((a) => a.host === publicIp)) info.addrs.push({ kind: 'internet?', host: publicIp });
-    st.hosting = info;
-    st.invite = encodeInvite(info);
-    $('inviteInfo').textContent = describeHosting(info);
-    await copyInvite();
+    const info = await startHosting();
     await enterCall({ urls: [`ws://127.0.0.1:${info.port}`], room: info.room, password: info.password });
   } catch (e) {
     st.hosting = null;
@@ -1591,6 +1629,17 @@ async function hostRoom() {
     btn.disabled = false;
     btn.textContent = 'Start a room';
   }
+}
+
+// Opens a room in this app (embedded server) and copies its invite code.
+async function startHosting() {
+  const [info, publicIp] = await Promise.all([window.duocall.hostStart(), stunPublicIp()]);
+  if (publicIp && !info.addrs.some((a) => a.host === publicIp)) info.addrs.push({ kind: 'internet?', host: publicIp });
+  st.hosting = info;
+  st.invite = encodeInvite(info);
+  $('inviteInfo').textContent = describeHosting(info);
+  await copyInvite();
+  return info;
 }
 
 async function copyInvite() {
@@ -1623,6 +1672,10 @@ function joinByServer() {
 async function leave() {
   if (st.peers.size) playSound('leave');
   st.leaving = true;
+  st.net = null;
+  clearInterval(st.netTick);
+  clearInterval(st.pingTimer);
+  st.joinWait = null;
   sendServer({ type: 'leave' });
   if (st.ws) { st.ws.onclose = null; st.ws.close(); }
   st.ws = null;
@@ -1645,6 +1698,247 @@ async function leave() {
   resetChatSession();
   showScreen('join');
 }
+
+// ---------------------------------------------------------------- reconnecting / moving rooms
+const RETRY_EVERY = 60; // seconds between automatic tries
+const RETRY_MAX = 3;    // automatic tries before giving up (the button still works)
+
+// Leave the current room connection (keeping mic, camera and screen) and join `target`.
+// Resolves once the server let us in.
+async function switchRoom(target) {
+  if (st.ws) { const ws = st.ws; st.ws = null; ws.onclose = null; ws.close(); }
+  clearInterval(st.pingTimer);
+  // the same friends reconnecting: no join chimes for them
+  st.quietIds = new Set([...st.peers.values()].map((p) => p.clientId).filter(Boolean));
+  closeAllPeers();
+  st.roomClosed = false;
+  st.hostClosed = false;
+  st.target = target;
+  st.protectedRoom = !!target.password;
+  await deriveKeys(target.password || 'room:' + target.room);
+  updateLayout();
+  const joined = new Promise((resolve, reject) => {
+    st.joinWait = { resolve, reject };
+    setTimeout(() => reject(new Error('timed out')), 12000);
+  });
+  joined.catch(() => {});
+  try {
+    await connectSignaling(target.urls, target.room);
+    await joined;
+  } finally {
+    st.joinWait = null;
+  }
+  if (st.leaving) throw new Error('left'); // pressed Leave while we were reconnecting
+}
+
+function connectionLost() {
+  st.quietIds = new Set([...st.peers.values()].map((p) => p.clientId).filter(Boolean));
+  closeAllPeers();
+  st.net = { tries: 0, busy: false, next: Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 };
+  clearInterval(st.netTick);
+  st.netTick = setInterval(renderNet, 1000);
+  toast('Connection lost. DuoCall will try to get back in every minute — or press "Retry now".');
+}
+
+async function retryNow() {
+  const n = st.net;
+  if (!n || n.busy || !st.target) return;
+  n.busy = true;
+  updateLayout();
+  try {
+    await switchRoom(st.target);
+    st.net = null;
+    clearInterval(st.netTick);
+    toast('Reconnected');
+  } catch (e) {
+    if (st.ws) { const ws = st.ws; st.ws = null; ws.onclose = null; ws.close(); }
+    n.busy = false;
+    n.tries++;
+    n.error = e.message;
+    n.next = n.tries < RETRY_MAX ? Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 : null;
+    if (!n.next) clearInterval(st.netTick);
+  }
+  updateLayout();
+}
+
+// The bar at the top of the stage: lost connection / room closed by the host.
+function renderNet() {
+  const n = st.net;
+  let text = '', retry = false, reopen = false;
+  if (n) {
+    retry = !n.busy;
+    if (n.busy) text = 'Reconnecting…';
+    else if (n.next) {
+      const secs = Math.max(0, Math.ceil((n.next - Date.now()) / 1000));
+      if (!secs) { retryNow(); text = 'Reconnecting…'; retry = false; }
+      else text = `Connection lost. Trying again in ${secs} s (try ${n.tries + 1} of ${RETRY_MAX}).`;
+    } else text = `Couldn't reconnect after ${RETRY_MAX} tries.`;
+  } else if (st.roomClosed && !st.ws && !st.leaving && !$('call').classList.contains('hidden')) {
+    const here = [...st.peers.values()].some((p) => p.connected);
+    text = here ? 'The host left, so nobody new can join.' : 'The room is closed.';
+    reopen = here && isElectron && !st.reopening;
+    if (st.reopening) text = 'Opening the room again…';
+  }
+  $('netBanner').classList.toggle('hidden', !text);
+  $('netText').textContent = text;
+  $('btnRetry').classList.toggle('hidden', !retry);
+  $('btnReopen').classList.toggle('hidden', !reopen);
+}
+
+// The host left but some of us are still talking: open a new room here and bring the others
+// along (they get the invite over the encrypted chat channel and move by themselves).
+async function reopenRoom() {
+  if (!isElectron || st.reopening) return;
+  st.reopening = true;
+  renderNet();
+  try {
+    const info = await startHosting();
+    st.reopenedAt = Date.now();
+    for (const p of chatPeers()) p.dc.send(JSON.stringify({ type: 'rehost', invite: st.invite }));
+    await switchRoom({ urls: [`ws://127.0.0.1:${info.port}`], room: info.room, password: info.password });
+    $('invite').classList.remove('hidden');
+    toast('The room is open again and its invite code is copied. Your friends are moving over.');
+  } catch (e) {
+    toast("Couldn't open the room: " + e.message);
+  }
+  st.reopening = false;
+  updateLayout();
+}
+
+// A friend re-opened the room (see reopenRoom): follow them.
+async function followRoom(p, invite) {
+  let target;
+  try { target = decodeInvite(invite); } catch { return; }
+  if (st.hosting) {
+    // we both pressed "Open room again" at once: the smaller id wins, the other one follows
+    if (!(st.reopenedAt && Date.now() - st.reopenedAt < 30000 && p.clientId < st.clientId)) return;
+    await window.duocall.hostStop().catch(() => {});
+    st.hosting = null;
+    st.invite = null;
+    $('invite').classList.add('hidden');
+  } else if (!st.roomClosed) return;
+  toast(`${p.name} opened the room again — moving over…`);
+  try {
+    await switchRoom(target);
+  } catch {
+    if (!st.net) connectionLost();
+  }
+  updateLayout();
+}
+
+// ---------------------------------------------------------------- settings window
+const VOL_KEY = 'duocall-volumes';
+st.friendVol = storeGet(VOL_KEY, {}) || {};
+const friendVol = (cid) => (cid && typeof st.friendVol[cid] === 'number' ? st.friendVol[cid] : 1);
+function applyVoiceVolume(p) {
+  p.dom.voice.volume = Math.max(0, Math.min(1, Number($('volume').value) * friendVol(p.clientId)));
+}
+
+function openSettings() {
+  closePopovers();
+  document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden'));
+  renderFriendVols();
+  renderStorage();
+  $('settings').classList.remove('hidden');
+}
+function closeSettings() {
+  stopKeyPick();
+  $('settings').classList.add('hidden');
+}
+
+function renderFriendVols() {
+  const box = $('friendVols');
+  box.textContent = '';
+  const peers = [...st.peers.values()].filter((p) => p.clientId);
+  if (!peers.length) {
+    box.append(el('p', 'pop-hint', 'When friends are in the call, you can turn each one up or down here. DuoCall remembers it for next time.'));
+    return;
+  }
+  for (const p of peers) {
+    const row = el('label', 'slider-row friend-vol');
+    const pct = el('span', 'vol-pct');
+    const input = el('input');
+    input.type = 'range'; input.min = '0'; input.max = '1'; input.step = '0.05';
+    input.value = String(friendVol(p.clientId));
+    const show = () => { pct.textContent = `${Math.round(Number(input.value) * 100)}%`; };
+    input.oninput = () => {
+      st.friendVol[p.clientId] = Number(input.value);
+      storeSet(VOL_KEY, st.friendVol);
+      applyVoiceVolume(p);
+      refreshEchoRefs();
+      show();
+    };
+    show();
+    row.append(el('span', 'vol-name', p.name), input, pct);
+    box.append(row);
+  }
+}
+
+async function renderStorage() {
+  const used = $('storageUsed');
+  if (!window.duocall?.attUsage) { used.textContent = 'Files are kept in memory in the browser version.'; $('btnOpenFiles').classList.add('hidden'); return; }
+  const bytes = await window.duocall.attUsage().catch(() => 0);
+  used.textContent = `Received files use ${fmtSize(bytes)}`;
+}
+
+// Push to talk: hold a key (default Space) to open the mic. Only while DuoCall is in front —
+// the system doesn't give apps key releases from other windows without extra permissions.
+const keyLabel = (code) => code === 'Space' ? 'Space' : code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ')
+  .replace(/^Arrow/, '').replace('Backquote', '`').replace('ShiftLeft', 'Left Shift').replace('ShiftRight', 'Right Shift')
+  .replace('ControlLeft', 'Left Ctrl').replace('ControlRight', 'Right Ctrl').replace('AltLeft', 'Left Alt').replace('AltRight', 'Right Alt');
+st.pttKey = 'Space';
+const pttOn = () => $('pttOn').checked && !$('call').classList.contains('hidden');
+function setMicLive(on) {
+  if (!st.local.mic || st.micOn === on) return;
+  st.micOn = on;
+  for (const t of st.local.mic.getAudioTracks()) t.enabled = on;
+  sendState();
+  updateLayout();
+}
+function showPttKey() { $('pttKey').textContent = keyLabel(st.pttKey); }
+let keyPick = null;
+function stopKeyPick() {
+  if (!keyPick) return;
+  document.removeEventListener('keydown', keyPick, true);
+  keyPick = null;
+  $('pttKey').classList.remove('picking');
+  showPttKey();
+}
+$('pttKey').onclick = () => {
+  if (keyPick) return stopKeyPick();
+  $('pttKey').textContent = 'Press a key…';
+  $('pttKey').classList.add('picking');
+  keyPick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code !== 'Escape') { st.pttKey = e.code; saveSettings(); }
+    stopKeyPick();
+  };
+  document.addEventListener('keydown', keyPick, true);
+};
+$('pttOn').onchange = () => {
+  saveSettings();
+  if ($('call').classList.contains('hidden')) return;
+  if ($('pttOn').checked) setMicLive(false);
+  else toast('Push to talk is off. Your mic is muted — press M to unmute.');
+  updateLayout();
+};
+document.addEventListener('keydown', (e) => {
+  if (!pttOn() || e.code !== st.pttKey || keyPick || e.target.matches('input, select, textarea')) return;
+  e.preventDefault();
+  e.stopImmediatePropagation(); // the key may also be a shortcut (M, V, …): talking wins
+  if (!e.repeat) setMicLive(true);
+}, true);
+document.addEventListener('keyup', (e) => { if (pttOn() && e.code === st.pttKey) setMicLive(false); });
+window.addEventListener('blur', () => { if (pttOn()) setMicLive(false); });
+
+$('btnSettingsJoin').onclick = openSettings;
+$('btnSettingsCall').onclick = openSettings;
+$('settingsClose').onclick = closeSettings;
+$('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
+$('btnOpenFiles').onclick = () => window.duocall?.attOpenFolder();
+$('btnRetry').onclick = retryNow;
+$('btnReopen').onclick = reopenRoom;
 
 // ---------------------------------------------------------------- wiring
 $('btnHost').onclick = hostRoom;
@@ -1675,7 +1969,7 @@ function stopCallTimers() {
   st.statsTimer = st.levelTimer = null;
 }
 document.addEventListener('visibilitychange', () => (document.hidden ? stopCallTimers() : startCallTimers()));
-$('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.volume = Number(e.target.value); refreshEchoRefs(); };
+$('volume').oninput = () => { for (const p of st.peers.values()) applyVoiceVolume(p); refreshEchoRefs(); };
 $('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
 $('shareAudio').onchange = saveSettings;
 $('screenAec').onchange = () => { saveSettings(); st.echo?.setEnabled($('screenAec').checked); };
@@ -1692,7 +1986,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 // Shortcuts use physical keys, so they work with any keyboard layout.
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closePopovers(); document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden')); }
+  if (e.key === 'Escape') { closePopovers(); closeSettings(); document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden')); }
   if ($('call').classList.contains('hidden') || e.target.matches('input, select, textarea')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const actions = {
@@ -1757,7 +2051,8 @@ function syncQualitySeg() {
 for (const b of $('qualitySeg').querySelectorAll('button')) {
   b.onclick = () => { $('quality').value = b.dataset.q; syncQualitySeg(); onQualityChange(); };
 }
-if (window.duocall?.version) window.duocall.version().then((v) => ($('version').textContent = 'version ' + v));
+st.appVersion = isElectron ? null : 'web';
+if (window.duocall?.version) window.duocall.version().then((v) => { st.appVersion = v; $('version').textContent = 'version ' + v; });
 
 loadSettings();
 syncQualitySeg();

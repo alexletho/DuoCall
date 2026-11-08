@@ -41,4 +41,6 @@ contextBridge.exposeInMainWorld('duocall', {
   attShow: (file) => ipcRenderer.invoke('att-show', file),
   attDelete: (id) => ipcRenderer.invoke('att-delete', id),
   attEnforce: (limit, keepId) => ipcRenderer.invoke('att-enforce', limit, keepId),
+  attUsage: () => ipcRenderer.invoke('att-usage'),
+  attOpenFolder: () => ipcRenderer.invoke('att-open-folder'),
 });

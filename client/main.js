@@ -423,6 +423,23 @@ ipcMain.handle('att-delete', (_e, id) => {
   fs.rmSync(path.join(attDir(), id), { recursive: true, force: true });
   return true;
 });
+// Settings → Storage: how much the received files take, and a button to open the folder.
+ipcMain.handle('att-usage', () => {
+  let total = 0;
+  try {
+    for (const d of fs.readdirSync(attDir(), { withFileTypes: true })) {
+      if (!d.isDirectory()) continue;
+      for (const f of fs.readdirSync(path.join(attDir(), d.name))) {
+        try { total += fs.statSync(path.join(attDir(), d.name, f)).size; } catch {}
+      }
+    }
+  } catch {}
+  return total;
+});
+ipcMain.handle('att-open-folder', () => {
+  fs.mkdirSync(attDir(), { recursive: true });
+  return shell.openPath(attDir());
+});
 // Keep the attachments folder under `limit` bytes (0 = no limit): oldest files go first.
 // Returns the message ids whose files were removed.
 ipcMain.handle('att-enforce', (_e, limit, keepId) => {

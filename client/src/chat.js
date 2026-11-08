@@ -14,6 +14,7 @@
 //            f?: { name, size, mime, thumb? },           — attachment (content travels separately)
 //            r?: { emoji: { clientId: [on 0|1, t, name] } },  — reactions, last write wins
 //            e?: edited at, o?: original text (kept so friends can see what was changed),
+//            q?: { id, a, n, x } — the message this one replies to (a short copy of it),
 //            d?: deleted at — a deleted message stays as a "Message deleted" stub, so the
 //                deletion syncs to friends who were offline and never comes back }
 
@@ -41,6 +42,7 @@ st.chatGroup = null;     // conversation shown right now (null until someone joi
 st.byId = new Map();     // message id -> message (st.chat is the time-ordered list)
 st.chatNote = null;      // { g, text }: grey line explaining the last chat switch
 st.showOrig = new Set(); // edited messages whose original text is unfolded
+st.replyTo = null;       // message id the composer is replying to
 const reindex = () => { st.byId = new Map(st.chat.map((m) => [m.id, m])); };
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
@@ -72,6 +74,7 @@ function refreshChatGroup() {
   if (g && g !== prev) {
     st.chatGroup = g;
     st.renderCount = RENDER_PAGE;
+    cancelReply();
     // mid-call switch: say where the old messages went (popup + grey line in the chat)
     st.chatNote = null;
     if (prev) {
@@ -182,6 +185,7 @@ function validMsg(m) {
   if (m.g != null && !(typeof m.g === 'string' && m.g.length <= 400)) return false;
   for (const k of ['e', 'd']) if (m[k] != null && !(typeof m[k] === 'number' && isFinite(m[k]))) return false;
   if (m.o != null && typeof m.o !== 'string') return false;
+  if (m.q != null && !(typeof m.q === 'object' && typeof m.q.id === 'string')) return false;
   if (m.f != null) {
     const f = m.f;
     if (typeof f !== 'object' || typeof f.name !== 'string' || !(f.size >= 0 && f.size <= ATT_MAX)) return false;
@@ -214,6 +218,7 @@ function cleanMsg(m) {
   const r = cleanReactions(m.r);
   if (r) c.r = r;
   if (m.e) { c.e = m.e; if (m.o != null) c.o = m.o.slice(0, 4000); }
+  if (m.q) c.q = { id: m.q.id.slice(0, 64), a: String(m.q.a || '').slice(0, 64), n: String(m.q.n || '').slice(0, 32), x: String(m.q.x || '').slice(0, 160) };
   if (m.d) { c.x = ''; c.d = m.d; delete c.f; delete c.r; delete c.e; }
   return c;
 }
@@ -243,7 +248,7 @@ function tombstone(m, d) {
   if (m.f) dropLocalFile(m.id);
   m.x = '';
   m.d = d;
-  for (const k of ['f', 'o', 'e', 'r']) delete m[k];
+  for (const k of ['f', 'o', 'e', 'r', 'q']) delete m[k];
   st.showOrig.delete(m.id);
 }
 
@@ -366,6 +371,9 @@ function onChatMessage(p, m) {
     case 'profile':
       onProfile(p, m);
       break;
+    case 'rehost':
+      if (typeof m.invite === 'string' && m.invite.length < 4000) followRoom(p, m.invite);
+      break;
     case 'chat-have': {
       if (!Array.isArray(m.ids) || !p.clientId) return;
       const theirs = new Map();
@@ -429,7 +437,7 @@ function sendTo(peers, obj) {
 
 // ---------------------------------------------------------------- profiles / avatars
 function sendProfile(p) {
-  p.dc.send(JSON.stringify({ type: 'profile', a: st.clientId, n: st.settings?.username || '', av: st.avatar || null }));
+  p.dc.send(JSON.stringify({ type: 'profile', a: st.clientId, n: st.settings?.username || '', av: st.avatar || null, ver: st.appVersion }));
 }
 
 function onProfile(p, m) {
@@ -445,10 +453,32 @@ function onProfile(p, m) {
   saveJSON(PROFILES_KEY, st.profiles);
   const first = !p.clientId;
   p.clientId = m.a;
-  if (first) sendHave(p);
+  if (first) {
+    sendHave(p);
+    checkVersion(p, m.ver);
+    if (!st.quietIds?.delete(m.a)) playSound('join');
+  }
+  applyVoiceVolume(p);
+  refreshEchoRefs();
+  if (!$('settings').classList.contains('hidden')) renderFriendVols();
   refreshChatGroup();
   if (!old || old.av !== av || old.n !== st.profiles[m.a].n) renderChat(true);
   updateLayout();
+}
+
+// Everyone should run the same version (chat features need both sides to understand them).
+function checkVersion(p, ver) {
+  ver = typeof ver === 'string' ? ver.slice(0, 20) : null;
+  const mine = st.appVersion;
+  if (!mine || mine === 'web' || ver === 'web' || ver === mine) { p.verWarn = null; return; }
+  const name = st.profiles[p.clientId]?.n || 'Your friend';
+  p.verWarn = ver ? `${name} has DuoCall ${ver}, you have ${mine}` : `${name} has an older DuoCall (before 1.0.4)`;
+  const key = `${p.clientId}|${ver}`;
+  if (!(st.verWarned ||= new Set()).has(key)) { // once per friend, not on every reconnect
+    st.verWarned.add(key);
+    toast(`${p.verWarn}. Update to the same version so everything works.`);
+  }
+  updatePeerCard(p);
 }
 
 function avatarFor(clientId) {
@@ -996,6 +1026,7 @@ function buildMessage(m) {
     box.append(col);
     return box;
   }
+  if (m.q) col.append(buildQuote(m.q));
   if (m.x) {
     const body = el('div', 'msg-body');
     renderText(body, m.x);
@@ -1025,10 +1056,66 @@ function buildMessage(m) {
     tools.append(b);
   };
   tool('☺', 'React', (b) => openReactionPicker(m.id, b));
+  tool('↩', 'Reply', () => startReply(m));
   if (mine && !m.f) tool('✎', 'Edit', () => startEdit(m));
   if (mine) tool('🗑', 'Delete for everyone', () => deleteMessage(m));
   box.append(tools);
   return box;
+}
+
+// ---------------------------------------------------------------- replies
+const snippet = (m) => (m.f ? `📎 ${m.f.name}` : m.x).replace(/\s+/g, ' ').slice(0, 160);
+
+// The quoted message above a reply: shows the original as it is now (edited / deleted),
+// falling back to the copy stored with the reply. Click jumps to it.
+function buildQuote(q) {
+  const orig = st.byId.get(q.id);
+  const box = el('button', 'msg-quote');
+  const who = orig ? (orig.a === st.clientId ? 'You' : orig.n || 'Friend') : (q.a === st.clientId ? 'You' : q.n || 'Friend');
+  box.append(el('span', 'quote-name', who));
+  box.append(el('span', 'quote-text' + (orig?.d ? ' gone' : ''), orig?.d ? 'Message deleted' : orig ? snippet(orig) : q.x));
+  box.title = 'Show the message';
+  box.onclick = () => jumpTo(q.id);
+  return box;
+}
+
+function jumpTo(id) {
+  const target = st.msgEls.get(id);
+  if (!target) {
+    const view = st.chat.filter(visible);
+    const idx = view.findIndex((m) => m.id === id);
+    if (idx < 0) { toast("That message isn't in this chat anymore"); return; }
+    st.renderCount = Math.max(st.renderCount, view.length - idx + 5);
+    renderChat(true);
+    return jumpTo(id);
+  }
+  target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  target.classList.remove('flash');
+  void target.offsetWidth;
+  target.classList.add('flash');
+}
+
+function startReply(m) {
+  if (m.d) return;
+  st.replyTo = m.id;
+  $('replyName').textContent = m.a === st.clientId ? 'yourself' : m.n || 'Friend';
+  $('replyText').textContent = snippet(m);
+  $('replyBar').classList.remove('hidden');
+  toggleChat(true);
+  $('chatInput').focus();
+}
+
+function cancelReply() {
+  st.replyTo = null;
+  $('replyBar').classList.add('hidden');
+}
+
+// Someone edited or deleted a message: refresh the replies that quote it.
+function rerenderQuotes(id) {
+  for (const [mid, box] of st.msgEls) {
+    const m = st.byId.get(mid);
+    if (m?.q?.id === id && box.isConnected) rerenderMessage(m, true);
+  }
 }
 
 // Inline editing of your own message: Enter saves, Esc cancels.
@@ -1083,15 +1170,24 @@ function deleteMessage(m) {
 
 let lastRenderedDay = null;
 let lastShownT = 0;
+let lastShown = null; // previous message in the list: follow-ups from the same person are grouped
+const GROUP_GAP = 5 * 60 * 1000;
 function appendMessage(m, live) {
   const list = $('chatList');
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
   const day = new Date(m.t).toDateString();
+  let newDay = false;
   if (day !== lastRenderedDay) {
     list.append(el('div', 'day-sep', dayLabel(m.t)));
     lastRenderedDay = day;
+    newDay = true;
   }
   const box = buildMessage(m);
+  // same person, a few minutes apart: no repeated name / avatar
+  if (!newDay && lastShown && lastShown.a === m.a && m.t - lastShown.t < GROUP_GAP && list.lastElementChild?.classList.contains('msg')) {
+    box.classList.add('cont');
+  }
+  lastShown = m;
   st.msgEls.set(m.id, box);
   list.append(box);
   lastShownT = Math.max(lastShownT, m.t);
@@ -1099,12 +1195,15 @@ function appendMessage(m, live) {
   if (!live || atBottom || m.a === st.clientId) list.scrollTop = list.scrollHeight;
 }
 
-function rerenderMessage(m) {
+function rerenderMessage(m, quotesOnly) {
   const old = st.msgEls.get(m.id);
-  if (!old) return;
-  const box = buildMessage(m);
-  st.msgEls.set(m.id, box);
-  old.replaceWith(box);
+  if (old) {
+    const box = buildMessage(m);
+    if (old.classList.contains('cont')) box.classList.add('cont');
+    st.msgEls.set(m.id, box);
+    old.replaceWith(box);
+  }
+  if (!quotesOnly) rerenderQuotes(m.id);
 }
 
 // Only the newest RENDER_PAGE messages are in the DOM; "Show earlier" adds more.
@@ -1115,6 +1214,7 @@ function renderChat(keepScroll) {
   st.msgEls.clear();
   lastRenderedDay = null;
   lastShownT = 0;
+  lastShown = null;
   const view = st.chat.filter(visible);
   const start = Math.max(0, view.length - st.renderCount);
   if (start > 0) {
@@ -1168,6 +1268,9 @@ function sendChat() {
   const g = currentGroup();
   if (!text || !g) return;
   const msg = { id: uuid(), g, a: st.clientId, n: st.settings.username, t: Date.now(), x: text };
+  const q = st.replyTo && st.byId.get(st.replyTo);
+  if (q && !q.d && q.g === g) msg.q = { id: q.id, a: q.a, n: q.n, x: snippet(q) };
+  cancelReply();
   sendTo(peersOf(msg), { type: 'chat', msg });
   mergeMessages([msg]);
   playSound('send');
@@ -1208,6 +1311,8 @@ $('chatInput').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
 });
 $('chatInput').addEventListener('input', autosizeChatInput);
+$('replyCancel').onclick = () => { cancelReply(); $('chatInput').focus(); };
+$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Escape' && st.replyTo) { e.stopPropagation(); cancelReply(); } });
 $('chatInput').addEventListener('paste', (e) => {
   const files = e.clipboardData?.files;
   if (files && files.length) { e.preventDefault(); attachFiles(files); }
