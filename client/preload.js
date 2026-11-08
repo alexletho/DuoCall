@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('duocall', {
   hostStart: () => ipcRenderer.invoke('host-start'),
   hostStop: () => ipcRenderer.invoke('host-stop'),
   copy: (text) => ipcRenderer.invoke('copy', text),
+  storeGet: (key) => ipcRenderer.sendSync('store-get-sync', key), // JSON string or null
+  storeSet: (key, json) => ipcRenderer.invoke('store-set', key, json),
   configGet: () => ipcRenderer.invoke('config-get'),
   configSet: (patch) => ipcRenderer.invoke('config-set', patch),
   setUnread: (n) => ipcRenderer.invoke('set-unread', n),

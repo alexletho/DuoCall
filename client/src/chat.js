@@ -30,15 +30,15 @@ st.avatar = null;
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 const openPeers = () => [...st.peers.values()].filter((p) => p.dc?.readyState === 'open');
 const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
-const loadJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { console.warn('save failed', k, e); } };
+const loadJSON = (k, d) => storeGet(k, d) ?? d;   // durable store (see renderer.js)
+const saveJSON = (k, v) => storeSet(k, v);
 
 // ---------------------------------------------------------------- persistence
 // In the app the history is a file (see main.js); in a plain browser — localStorage.
 async function loadChat() {
   let list = null;
   if (window.duocall?.chatLoad) list = await window.duocall.chatLoad().catch(() => null);
-  if (!Array.isArray(list)) list = loadJSON(CHAT_KEY, []);
+  if (!Array.isArray(list)) { try { list = JSON.parse(localStorage.getItem(CHAT_KEY)) || []; } catch { list = []; } }
   st.chat = Array.isArray(list) ? list.filter(validMsg).map(cleanMsg).sort((x, y) => x.t - y.t) : [];
   st.chatIds = new Set(st.chat.map((m) => m.id));
   st.profiles = loadJSON(PROFILES_KEY, {});
@@ -54,7 +54,7 @@ function writeChat() {
     st.chatIds = new Set(st.chat.map((m) => m.id));
   }
   if (window.duocall?.chatSave) window.duocall.chatSave(st.chat).catch((e) => console.warn('chat save failed', e));
-  else saveJSON(CHAT_KEY, st.chat);
+  else { try { localStorage.setItem(CHAT_KEY, JSON.stringify(st.chat)); } catch (e) { console.warn('chat save failed', e); } }
 }
 
 let saveTimer = null;

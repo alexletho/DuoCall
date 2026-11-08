@@ -89,11 +89,34 @@ function emptyRemote() {
   return { name: '', mic: false, cam: false, screen: false, screenAudio: false };
 }
 
+// ---------------------------------------------------------------- durable storage
+// In the app: a file per key written at once by the main process (survives crashes);
+// localStorage is kept as a mirror and is the only store in a plain browser.
+function storeGet(key, fallback = null) {
+  try {
+    const fromFile = window.duocall?.storeGet?.(key);
+    if (fromFile != null) return JSON.parse(fromFile);
+  } catch {}
+  try {
+    const v = JSON.parse(localStorage.getItem(key));
+    if (v != null) {
+      if (window.duocall?.storeSet) window.duocall.storeSet(key, JSON.stringify(v)); // migrate
+      return v;
+    }
+  } catch {}
+  return fallback;
+}
+
+function storeSet(key, value) {
+  const json = JSON.stringify(value);
+  try { localStorage.setItem(key, json); } catch {}
+  window.duocall?.storeSet?.(key, json).catch?.((e) => console.warn('store failed', key, e));
+}
+
 // ---------------------------------------------------------------- settings
 const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUser', 'turnPass', 'codec'];
 function loadSettings() {
-  let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('duocall') || '{}'); } catch {}
+  const saved = storeGet('duocall', {}) || {};
   for (const f of FIELDS) if (saved[f] != null) $(f).value = saved[f];
   if (saved.quality) $('quality').value = saved.quality;
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
@@ -114,7 +137,7 @@ function saveSettings() {
   s.screenAec = $('screenAec').checked;
   s.noise = st.noiseMode;
   s.clientId = st.clientId;
-  try { localStorage.setItem('duocall', JSON.stringify(s)); } catch {}
+  storeSet('duocall', s);
   return s;
 }
 

@@ -264,6 +264,28 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 
 ipcMain.handle('version', () => app.getVersion());
 
+// Small durable key/value store (settings, avatar, avatar cache, file index): one JSON file per
+// key, written atomically right away. localStorage alone is flushed lazily and loses recent
+// changes if the app crashes or the machine powers off.
+const storeDir = () => path.join(app.getPath('userData'), 'store');
+const storeKey = (k) => /^[\w-]{1,40}$/.test(String(k));
+ipcMain.on('store-get-sync', (e, key) => {
+  // NB: the reply is sent on the first assignment to returnValue — assign exactly once.
+  let value = null;
+  if (storeKey(key)) {
+    try { value = fs.readFileSync(path.join(storeDir(), key + '.json'), 'utf8'); } catch {}
+  }
+  e.returnValue = value;
+});
+ipcMain.handle('store-set', (_e, key, json) => {
+  if (!storeKey(key) || typeof json !== 'string' || json.length > 2_000_000) return false;
+  fs.mkdirSync(storeDir(), { recursive: true });
+  const file = path.join(storeDir(), key + '.json');
+  fs.writeFileSync(file + '.tmp', json);
+  fs.renameSync(file + '.tmp', file);
+  return true;
+});
+
 ipcMain.handle('config-get', () => ({ ...readConfig(), platform: process.platform }));
 ipcMain.handle('config-set', (_e, patch) => {
   const allowed = {};
