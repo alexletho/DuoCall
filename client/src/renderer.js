@@ -169,14 +169,13 @@ function openFloat(id, anchor) {
 }
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUser', 'turnPass', 'codec', 'filesLimit'];
+const FIELDS = ['username', 'serverUrl', 'room', 'password', 'filesLimit'];
 function loadSettings() {
   const saved = storeGet('duocall', {}) || {};
   for (const f of FIELDS) if (saved[f] != null) $(f).value = saved[f];
-  for (const f of ['turnUrl', 'serverUrl']) if (/^\s*duo:/i.test($(f).value)) $(f).value = ''; // an invite pasted in the wrong box
+  if (/^\s*duo:/i.test($('serverUrl').value)) $('serverUrl').value = ''; // an invite pasted in the wrong box
   if (saved.quality) $('quality').value = saved.quality;
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
-  if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
   if (saved.sounds != null) $('callSounds').checked = saved.sounds;
   if (saved.msgSounds != null) $('msgSounds').checked = saved.msgSounds;
   if (saved.pttOn != null) $('pttOn').checked = saved.pttOn;
@@ -199,7 +198,6 @@ function saveSettings() {
   for (const f of FIELDS) s[f] = $(f).value.trim();
   s.quality = $('quality').value;
   s.shareAudio = $('shareAudio').checked;
-  s.screenAec = $('screenAec').checked;
   s.sounds = $('callSounds').checked;
   s.msgSounds = $('msgSounds').checked;
   s.pttOn = $('pttOn').checked;
@@ -223,27 +221,10 @@ function normalizeWsUrl(u) {
   return u;
 }
 
-// TURN addresses look like turn:host:port or turns:host:port (several: comma/space separated).
-const TURN_RE = /^turns?:[^\s,]+$/i;
-function turnUrls(value) {
-  const urls = String(value || '').split(/[\s,]+/).filter(Boolean);
-  return urls.length && urls.every((u) => TURN_RE.test(u)) ? urls : null;
-}
-
-// Anything that isn't a valid TURN address is left out: Chromium refuses to create any
-// connection at all with a bad one (an invite code pasted into the TURN box broke every call).
+// Direct connections only (no TURN relay setting any more: an invite code pasted into that
+// box once broke every call, and direct connections are all DuoCall needs).
 function iceServers() {
-  const s = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
-  const turn = st.settings.turnUrl;
-  if (turn) {
-    const urls = turnUrls(turn);
-    if (urls) s.push({ urls, username: st.settings.turnUser, credential: st.settings.turnPass });
-    else if (!iceServers.warned) {
-      iceServers.warned = true;
-      toast(`The TURN server under Advanced isn't a valid address (it must start with turn: or turns:), so it's not used.`);
-    }
-  }
-  return s;
+  return [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
 }
 
 // ---------------------------------------------------------------- peers
@@ -394,9 +375,9 @@ function replaceOnAll(slot, track) {
 // Automatic = H.264: hardware VideoToolbox on macOS, VA-API on Linux when enabled, and even
 // in software OpenH264 needs about half the CPU of libvpx VP8 for screen sharing (measured
 // 13% vs 24% of a core for 1080p60 moving content).
+// H.264: the least CPU, and hardware-encoded on a Mac.
 function preferredCodec() {
-  const c = st.settings?.codec;
-  return c && c !== 'auto' ? c : 'video/H264';
+  return 'video/H264';
 }
 
 function applyCodecPreference() { /* kept for callers; selection happens in setEncoding */ }
@@ -1366,7 +1347,7 @@ async function processScreenAudio(raw) {
   try {
     st.echo = await EchoRemoverGraph.create(raw, {
       sinkId: st.devices.spk,
-      enabled: $('screenAec').checked,
+      enabled: true,
       onStat: (s) => { st.echoStat = s; },
       onNoEcho: () => bypassEcho(),
     });
@@ -2259,8 +2240,8 @@ $('btnOpenFiles').onclick = () => window.duocall?.attOpenFolder();
 $('btnRetry').onclick = retryNow;
 $('btnReopen').onclick = reopenRoom;
 
-// An invite code pasted into the TURN or server box goes where it belongs.
-for (const f of ['turnUrl', 'serverUrl']) {
+// An invite code pasted into the server box (browser version) goes where it belongs.
+for (const f of ['serverUrl']) {
   $(f).addEventListener('input', () => {
     const v = $(f).value.trim();
     if (!/^duo:/i.test(v)) return;
@@ -2308,7 +2289,6 @@ $('screenVolume').oninput = (e) => {
   refreshEchoRefs();
 };
 $('shareAudio').onchange = saveSettings;
-$('screenAec').onchange = () => { saveSettings(); st.echo?.setEnabled($('screenAec').checked); };
 $('btnFull').onclick = toggleFullscreen;
 $('stage').addEventListener('dblclick', (e) => { if (e.target.tagName === 'VIDEO') toggleFullscreen(); });
 $('stage').addEventListener('mousemove', stageActivity);
@@ -2393,17 +2373,10 @@ if (window.duocall?.version) window.duocall.version().then((v) => { st.appVersio
 loadSettings();
 syncQualitySeg();
 syncNoiseSeg();
-// Linux: optional VA-API hardware video (read by main.js before Chromium starts).
-window.duocall?.configGet?.().then((cfg) => {
-  st.hwVideo = !!cfg.hwVideo;
-  if (cfg.platform !== 'linux') return;
-  $('hwVideoRow').classList.remove('hidden');
-  $('hwVideo').checked = !!cfg.hwVideo;
-  $('hwVideo').onchange = async () => {
-    await window.duocall.configSet({ hwVideo: $('hwVideo').checked });
-    $('hwVideoRow').querySelector('span').textContent =
-      'Hardware video encoding (Linux, VA-API, experimental) — ✓ saved, restart DuoCall to apply.';
-  };
-});
+// The experimental Linux VA-API switch is gone: if it was ever turned on, turn it back off
+// (main.js reads it before Chromium starts, so it applies from the next start).
+window.duocall?.configGet?.().then((cfg) => { if (cfg.hwVideo) window.duocall.configSet({ hwVideo: false }); });
+// The app starts rooms itself; connecting to a separate server is for the browser version.
+if (isElectron) $('ownServer').classList.add('hidden');
 // chat.js (loaded next) wires and loads the chat.
 window.__duocall = st; // for debugging from devtools

@@ -46,33 +46,11 @@
 
         <p id="joinError" class="error" role="alert"></p>
 
-        <details class="advanced">
-          <summary>Advanced</summary>
+        <!-- Browser version only (it can't start a room itself): connect to a standalone server.
+             The app has just "Start a room" and the invite code — nothing to get wrong. -->
+        <details class="advanced" id="ownServer">
+          <summary>Connect to a server</summary>
           <div class="adv-body">
-          <label class="field"><span>TURN server <em>— only if a direct connection fails</em></span>
-            <input id="turnUrl" placeholder="turn:example.com:3478" />
-          </label>
-          <div class="row">
-            <label class="field"><span>TURN username</span><input id="turnUser" autocomplete="off" /></label>
-            <label class="field"><span>TURN password</span><input id="turnPass" type="password" autocomplete="off" /></label>
-          </div>
-          <label class="field"><span>Preferred video codec</span>
-            <select id="codec">
-              <option value="auto">Automatic (H.264 — least CPU, hardware on Mac)</option>
-              <option value="video/VP8">VP8</option>
-              <option value="video/VP9">VP9</option>
-              <option value="video/AV1">AV1</option>
-            </select>
-          </label>
-          <label class="check hidden" id="hwVideoRow">
-            <input id="hwVideo" type="checkbox" />
-            <span>Hardware video encoding (Linux, VA-API, experimental) — less CPU while sharing. Needs a restart.</span>
-          </label>
-          <label class="check">
-            <input id="screenAec" type="checkbox" checked />
-            <span>Remove the call from my shared sound, so friends don't hear themselves</span>
-          </label>
-          <div class="subhead">Your own server</div>
           <label class="field"><span>Server address</span>
             <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
           </label>

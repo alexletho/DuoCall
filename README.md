@@ -72,7 +72,7 @@ then in the client use "Дополнительно → Отдельный сер
 | **M** | microphone on/off |
 | **V** | camera |
 | **S** | show screen / stop showing |
-| **I** | statistics (resolution, fps, bitrate, codec, ping, P2P or TURN) |
+| **I** | statistics (resolution, fps, bitrate, codec, ping, direct connection) |
 | **F** / double-click on video / "На весь экран" button | fullscreen for the viewer (Esc to exit) |
 | **C** | chat (Enter sends, Shift+Enter starts a new line) |
 
@@ -85,9 +85,8 @@ Quality can be changed **while sharing**, without restarting it.
 | 1080p · 30 | 8 Mbit/s | 9 Mbit/s |
 | 1080p · 60 | 12 Mbit/s | 13 Mbit/s |
 
-WebRTC ramps the bitrate up gradually, so in the first 5–10 seconds the picture can be softer.
-If the stats show `ограничение: bandwidth`, there isn't enough upload: pick a lower preset.
-If it shows `cpu`, the encoder can't keep up: try 1080p30, or the H.264 codec on a Mac (under "Дополнительно").
+If the stats (I) show `⚠ network`, there isn't enough upload: pick a lower preset.
+If they show `⚠ cpu`, the encoder can't keep up: try 1080p30 or 720p.
 
 ## Screen sound
 
@@ -111,7 +110,7 @@ hear themselves. A browser echo canceller can't be used here: it's built for voi
 
 Measured on PulseAudio: the voice in shared sound drops by about 15 dB under music and to near-silence on its own,
 while **music and video sound stay untouched** (stereo intact, level unchanged). It needs 3–4 seconds after a share starts
-to calibrate. It can be turned off under Advanced on the start screen.
+to calibrate. It's always on.
 
 ## Noise suppression
 
@@ -157,9 +156,7 @@ move to the side. Click again to put it back.
 
 - **Video codec — H.264 by default.** Each sender picks the codec for their own video (`RTCRtpEncodingParameters.codec`). On a Mac
   H.264 is compressed by the GPU (VideoToolbox); on Linux by OpenH264, which in our measurement needs about half the CPU of VP8
-  (screen 1080p60 with moving content: 13% vs 24% of a core for the encoder, 31% vs 42% for the whole app). It can be changed under Advanced.
-- **Linux, hardware encoding (VA-API)** — the Advanced checkbox, needs a restart. Experimental: it depends on the GPU driver;
-  in Connection details (I) you can see which encoder is running.
+  (screen 1080p60 with moving content: 13% vs 24% of a core for the encoder, 31% vs 42% for the whole app).
 - **Echo remover turns itself off** if after ~20 s of conversation the call never showed up in the system sound (the system already
   excludes DuoCall, typical on macOS) — no point burning CPU.
 - **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
@@ -196,6 +193,8 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.1.2** — simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
+video codec, Linux hardware-video switch, own server) is gone — an invite code pasted into the TURN box had broken every call.
 **1.1.1** — screen sharing starts at full quality right away (no more climbing from 270p); starting and stopping a share
 no longer adds memory each time.
 **1.1.0** — Settings window (⚙): sounds, push to talk, storage; a volume slider per friend in the 🔊 menu;
@@ -253,7 +252,7 @@ The gear button (top right, on the start screen and in a call):
 Each friend's volume is in the call itself: the 🔊 button has one slider per person (one in a 1:1 call, two with three
 people) plus one for a shared screen's sound. DuoCall remembers each friend's level.
 
-The less common options (TURN server, video codec, your own signaling server) stay under **Advanced** on the start screen.
+There is no Advanced section any more (since 1.1.2): rooms are always started from the app and joined with the invite code.
 
 If several people share a screen at once, the viewer has one screen on the stage and the rest as small tiles on the side. Click a tile to swap.
 
@@ -329,33 +328,11 @@ npm start -- --ozone-platform-hint=auto
 
 **Linux, X11:** works out of the box and uses the app's own picker for screens and windows.
 
-## If it won't connect ("нужен TURN?")
+## If it won't connect
 
-Both of you are behind a strict NAT (often mobile internet or some ISPs). Either:
-- use Tailscale (simplest), or
-- set up TURN on a VPS:
-
-```bash
-sudo apt install coturn
-```
-
-`/etc/turnserver.conf`:
-
-```
-listening-port=3478
-fingerprint
-lt-cred-mech
-user=duo:strongpassword
-realm=duocall
-external-ip=VPS_IP
-```
-
-```bash
-sudo systemctl enable --now coturn
-```
-
-In the client under "Дополнительно": `turn:VPS_IP:3478`, login `duo`, password `strongpassword`.
-Open ports 3478/udp+tcp and 49152–65535/udp. Video then goes through the VPS, so it eats the VPS's bandwidth.
+Both of you are behind a strict NAT (often mobile internet or some ISPs): direct connections can't get through.
+Use Tailscale (free): install it on both computers, log in, and the invite code's Tailscale address will work.
+(DuoCall no longer has a TURN relay setting — since 1.1.2 there are no server settings to get wrong.)
 
 ## Not done yet (ideas for next steps)
 
