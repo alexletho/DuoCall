@@ -116,14 +116,22 @@ function storeSet(key, value) {
 }
 
 // ---------------------------------------------------------------- appearance
-const THEME_MODES = ['dark', 'midnight', 'light'];
+const THEME_MODES = ['dark', 'midnight', 'forest', 'plum', 'mono', 'oled', 'light', 'frost'];
+const THEME_LABELS = { dark: 'Dark', midnight: 'Midnight', forest: 'Forest', plum: 'Plum', mono: 'Mono', oled: 'OLED', light: 'Light', frost: 'Frost' };
+// [accent, hover, text on accent]
 const ACCENTS = {
   tangerine: ['#ff8a3d', '#ffa25f', '#2a1205'],
-  mint: ['#2fd18c', '#57e2a6', '#03261a'],
-  sky: ['#4aa8ff', '#72bcff', '#041f3b'],
-  grape: ['#a47cff', '#b999ff', '#1c0a44'],
+  coral: ['#ff6b57', '#ff8a7a', '#3a0a04'],
   rose: ['#ff5c8a', '#ff80a5', '#3d0716'],
+  magenta: ['#e35ce8', '#ea80ee', '#36073a'],
+  grape: ['#a47cff', '#b999ff', '#1c0a44'],
+  indigo: ['#6f7dff', '#8e99ff', '#0b1046'],
+  sky: ['#4aa8ff', '#72bcff', '#041f3b'],
+  teal: ['#22c3c3', '#4fd3d3', '#022e2e'],
+  mint: ['#2fd18c', '#57e2a6', '#03261a'],
+  lime: ['#9bdc3a', '#b2e866', '#1d2e03'],
   lemon: ['#ffcf33', '#ffdb66', '#352800'],
+  cocoa: ['#c48a5a', '#d4a27a', '#2a1508'],
 };
 
 function applyTheme() {
@@ -1647,7 +1655,7 @@ function togglePopover(id, anchor) {
 $('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu', $('btnShare').parentElement); };
 $('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu', $('btnSound')); };
 for (const m of THEME_MODES) {
-  const b = el('button', null, m[0].toUpperCase() + m.slice(1));
+  const b = el('button', 'mode-' + m, THEME_LABELS[m]);
   b.dataset.mode = m;
   b.onclick = () => setTheme({ mode: m });
   $('modeSeg').append(b);

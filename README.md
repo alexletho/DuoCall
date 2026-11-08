@@ -130,8 +130,9 @@ RNNoise (BSD), GTCRN (MIT).
 
 ## Appearance
 
-The palette button (top right on the start screen and in a call): theme **Dark** / **Midnight** / **Light** and the accent color
-(tangerine, mint, sky, grape, rose, lemon). It's remembered.
+The palette button (top right on the start screen and in a call): 8 themes — **Dark**, **Midnight**, **Forest**, **Plum**, **Mono**,
+**OLED** (pure black), **Light**, **Frost** — and 12 accent colors (tangerine, coral, rose, magenta, grape, indigo, sky, teal, mint,
+lime, lemon, cocoa). It's remembered.
 
 **Enlarging your own video.** Click your camera tile ("You") or your screen preview: it fills the main area, and the other participants
 move to the side. Click again to put it back.
@@ -164,6 +165,35 @@ move to the side. Click again to put it back.
 - **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
 - Spellcheck in Chromium is off (it downloaded dictionaries and held them in memory); the chat keeps only the latest messages in the window.
 - The window remembers its size and position; the number of unread messages shows on the app icon and in the window title.
+
+## Updating Chromium (by hand)
+
+There are no auto-updates, so every couple of months (or when a serious Chrome vulnerability is in the news) it's worth rebuilding the app
+on a fresh Electron. Within one Electron branch (43.x) only security and bug fixes ship, so that's safe:
+
+```bash
+cd client
+npm view electron dist-tags              # see the line "43-x-y": "43.8.N"
+npm install --save-exact --save-dev electron@43.8.N
+npm run dist:linux                       # .deb + .AppImage
+RCODESIGN=/path/to/rcodesign scripts/build-mac-from-linux.sh   # Mac (zip)
+cd dist && sha256sum *.zip *.deb *.AppImage > SHA256SUMS.txt
+```
+
+Moving to a new major branch (44, 45…) is better done with checks: screen and sound capture, PipeWire, noise suppression.
+The Mac signing key `client/build/signing/duocall-signing.key` isn't stored in git: keep it, or macOS will ask for permissions again
+after an update signed with a different key.
+
+## Changelog
+
+**1.0.0** — 8 themes and 12 accent colors; Electron 43.8.7 (current Chromium security patches).
+**0.7** — encrypted signaling and safety codes, Linux sandbox, file access hardening, enlarging your own video, 24 reactions.
+**0.6** — avatars, reactions, files up to 200 MB, H.264 by default, durable settings storage.
+**0.5** — AI noise suppression (RNNoise / GTCRN), sharing sound on PipeWire without the call.
+**0.4** — sound of the shared screen without echo, English UI and redesign, permanent Mac signature.
+**0.3** — rooms of up to 3 people, chat history with sync, new icon.
+**0.2** — names, chat, fullscreen, screen sound.
+**0.1** — calls and 720p/1080p · 30/60 screen sharing, room by invite code.
 
 ## Up to 3 people
 

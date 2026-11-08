@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",
@@ -11,7 +11,7 @@
     "dist:linux": "electron-builder --linux"
   },
   "devDependencies": {
-    "electron": "43.8.3",
+    "electron": "43.8.7",
     "electron-builder": "25.1.8"
   },
   "build": {
