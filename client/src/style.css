@@ -441,7 +441,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .key-btn { min-width: 96px; font-family: inherit; }
 .key-btn.picking { background: var(--accent); color: var(--accent-ink); }
 .friend-vols { display: flex; flex-direction: column; gap: 12px; }
-.friend-vol { grid-template-columns: minmax(70px, 120px) 1fr 44px; }
+.friend-vol { grid-template-columns: minmax(70px, 110px) 1fr 40px; }
 .vol-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vol-pct { text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .dock-btn.ptt.off { background: var(--surface-2); color: var(--muted); }

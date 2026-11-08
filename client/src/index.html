@@ -205,9 +205,9 @@
 
       <div id="soundMenu" class="popover hidden">
         <div class="pop-title">Volume</div>
-        <label class="slider-row"><span>Voices</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1" /></label>
-        <label class="slider-row" id="screenVolumeWrap"><span>Shared screen</span><input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" /></label>
-        <p class="pop-hint">Each friend's volume, sounds and push-to-talk are in Settings (⚙).</p>
+        <div id="friendVols" class="friend-vols"></div>
+        <label class="slider-row friend-vol" id="screenVolumeWrap"><span class="vol-name">Shared screen</span><input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" /><span class="vol-pct" id="screenVolumePct">100%</span></label>
+        <p class="pop-hint">DuoCall remembers each friend's volume.</p>
       </div>
     </footer>
   </section>
@@ -281,10 +281,6 @@
             <button id="pttKey" class="btn small key-btn" title="Click, then press the key you want">Space</button>
           </div>
           <p class="pop-hint">Works while the DuoCall window is in front.</p>
-        </section>
-        <section class="set-sec">
-          <h3>Friends' volume</h3>
-          <div id="friendVols" class="friend-vols"></div>
         </section>
         <section class="set-sec">
           <h3>Storage</h3>

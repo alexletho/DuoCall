@@ -263,7 +263,7 @@ class Peer {
 
     const voice = el('audio'); voice.autoplay = true;
     const screenAudio = el('audio'); screenAudio.autoplay = true;
-    voice.volume = Number($('volume').value); // per-friend level applied once we know who it is
+    voice.volume = 1; // each friend's own level is applied once we know who it is (see applyVoiceVolume)
     screenAudio.volume = Number($('screenVolume').value);
     $('audioSinks').append(voice, screenAudio);
 
@@ -329,6 +329,7 @@ function removePeer(id) {
   p.destroy();
   st.peers.delete(id);
   if (p.wasConnected && !st.leaving) playSound('leave');
+  if (!$('soundMenu').classList.contains('hidden')) renderFriendVols();
   refreshEchoRefs();
   if (st.focus === id) st.focus = null;
   refreshChatGroup();
@@ -585,7 +586,7 @@ function updateLayout() {
   grid.dataset.count = String(peers.length);
   $('placeholder').classList.toggle('hidden', peers.length > 0 || !!self);
   $('placeholderText').textContent = st.ws ? 'Waiting for friends…'
-    : st.net ? 'Connection lost' : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
+    : st.net ? (st.net.crashed ? `${st.net.crashed}'s DuoCall closed` : 'Connection lost') : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
   renderNet();
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
@@ -599,7 +600,7 @@ function updateLayout() {
     else if (peers.length) setStatus(`Connecting… · ${count}`, 'warn');
     else setStatus(`Waiting for friends · ${count}`, 'warn');
   } else if (st.net) {
-    setStatus(st.net.busy ? 'Reconnecting…' : 'Connection lost', 'bad');
+    setStatus(st.net.busy ? 'Reconnecting…' : st.net.crashed ? `${st.net.crashed}'s DuoCall closed` : 'Connection lost', 'bad');
   } else if (st.roomClosed) {
     if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · room closed to new people`, 'ok');
     else if (st.hosting) setStatus('Room server stopped', 'bad');
@@ -794,16 +795,32 @@ function useSocket(ws) {
     if (st.ws !== ws || st.leaving) return;
     st.ws = null;
     clearInterval(st.pingTimer);
+    const timedOut = st.timedOut;
+    st.timedOut = false;
+    const host = [...st.peers.values()].find((p) => p.isHost);
+    const alive = (p) => p.pc?.connectionState === 'connected' && p.dc?.readyState === 'open';
+    const others = [...st.peers.values()].filter((p) => !p.isHost && alive(p));
     if (st.hostClosed || st.hosting) {
       // The room server lives in the host's app, so it's gone when the host leaves. Everyone
       // else is connected directly, so they keep talking — only nobody new can join.
       st.roomClosed = true;
-      for (const p of [...st.peers.values()]) {
-        if (p.pc?.connectionState !== 'connected' || p.dc?.readyState !== 'open') removePeer(p.id);
-      }
+      st.hostCrashed = null;
+      for (const p of [...st.peers.values()]) if (!alive(p)) removePeer(p.id);
       if (st.peers.size) toast('The host left, so the room is closed to new people. You can keep talking.');
+    } else if (others.length) {
+      // No goodbye from the host, but we still reach the others directly: our network is fine,
+      // the host's app crashed (or the host lost their connection).
+      // (With your own server and no host in the room, it's that server that stopped.)
+      st.roomClosed = true;
+      st.hostCrashed = host?.name || 'server';
+      for (const p of [...st.peers.values()]) if (p.isHost || !alive(p)) removePeer(p.id);
+      toast(host ? `${host.name}'s DuoCall closed unexpectedly (crashed or lost connection), so nobody new can join. You can keep talking.`
+        : 'The room server stopped, so nobody new can join. You can keep talking.');
     } else {
-      connectionLost(); // our network dropped (or the host's app crashed): try to get back in
+      // Just us and the host. The socket closing by itself (not our keep-alive timing out) while
+      // we're online means the other end went away: most likely the host's app crashed.
+      const crashed = host && !timedOut && navigator.onLine ? host.name : null;
+      connectionLost(crashed);
     }
     updateLayout();
   };
@@ -815,6 +832,7 @@ function useSocket(ws) {
   st.pingTimer = setInterval(() => {
     if (st.ws !== ws) return clearInterval(st.pingTimer);
     if (st.pongSeen && performance.now() - st.lastRx > 30000) {
+      st.timedOut = true; // we stopped hearing from the server: probably our own network
       const h = ws.onclose;
       ws.onclose = null;
       ws.close();
@@ -1593,6 +1611,7 @@ async function enterCall({ urls, room, password }) {
   st.settings = saveSettings();
   st.leaving = false;
   st.roomClosed = false;
+  st.hostCrashed = null;
   st.net = null;
   st.target = { urls, room, password };
   st.micOn = !$('pttOn').checked; // push to talk: mic off until the key is held
@@ -1713,6 +1732,7 @@ async function switchRoom(target) {
   closeAllPeers();
   st.roomClosed = false;
   st.hostClosed = false;
+  st.hostCrashed = null;
   st.target = target;
   st.protectedRoom = !!target.password;
   await deriveKeys(target.password || 'room:' + target.room);
@@ -1731,13 +1751,15 @@ async function switchRoom(target) {
   if (st.leaving) throw new Error('left'); // pressed Leave while we were reconnecting
 }
 
-function connectionLost() {
+// crashed: the host's name when it looks like their app went away rather than our network.
+function connectionLost(crashed = null) {
   st.quietIds = new Set([...st.peers.values()].map((p) => p.clientId).filter(Boolean));
   closeAllPeers();
-  st.net = { tries: 0, busy: false, next: Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 };
+  st.net = { tries: 0, busy: false, crashed, next: Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 };
   clearInterval(st.netTick);
   st.netTick = setInterval(renderNet, 1000);
-  toast('Connection lost. DuoCall will try to get back in every minute — or press "Retry now".');
+  toast(crashed ? `${crashed}'s DuoCall closed unexpectedly (crashed or lost connection). DuoCall will try to get back in every minute.`
+    : 'Connection lost. DuoCall will try to get back in every minute — or press "Retry now".');
 }
 
 async function retryNow() {
@@ -1770,12 +1792,17 @@ function renderNet() {
     if (n.busy) text = 'Reconnecting…';
     else if (n.next) {
       const secs = Math.max(0, Math.ceil((n.next - Date.now()) / 1000));
+      const what = n.crashed ? `${n.crashed}'s DuoCall closed unexpectedly.` : 'Connection lost.';
       if (!secs) { retryNow(); text = 'Reconnecting…'; retry = false; }
-      else text = `Connection lost. Trying again in ${secs} s (try ${n.tries + 1} of ${RETRY_MAX}).`;
-    } else text = `Couldn't reconnect after ${RETRY_MAX} tries.`;
+      else text = `${what} Trying again in ${secs} s (try ${n.tries + 1} of ${RETRY_MAX}).`;
+    } else text = n.crashed ? `${n.crashed}'s room is gone. Ask them for a new invite code.`
+      : `Couldn't reconnect after ${RETRY_MAX} tries.`;
   } else if (st.roomClosed && !st.ws && !st.leaving && !$('call').classList.contains('hidden')) {
     const here = [...st.peers.values()].some((p) => p.connected);
-    text = here ? 'The host left, so nobody new can join.' : 'The room is closed.';
+    text = !here ? 'The room is closed.'
+      : st.hostCrashed === 'server' ? 'The room server stopped, so nobody new can join.'
+      : st.hostCrashed ? `${st.hostCrashed}'s DuoCall closed unexpectedly, so nobody new can join.`
+      : 'The host left, so nobody new can join.';
     reopen = here && isElectron && !st.reopening;
     if (st.reopening) text = 'Opening the room again…';
   }
@@ -1831,13 +1858,12 @@ const VOL_KEY = 'duocall-volumes';
 st.friendVol = storeGet(VOL_KEY, {}) || {};
 const friendVol = (cid) => (cid && typeof st.friendVol[cid] === 'number' ? st.friendVol[cid] : 1);
 function applyVoiceVolume(p) {
-  p.dom.voice.volume = Math.max(0, Math.min(1, Number($('volume').value) * friendVol(p.clientId)));
+  p.dom.voice.volume = Math.max(0, Math.min(1, friendVol(p.clientId)));
 }
 
 function openSettings() {
   closePopovers();
   document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden'));
-  renderFriendVols();
   renderStorage();
   $('settings').classList.remove('hidden');
 }
@@ -1851,7 +1877,7 @@ function renderFriendVols() {
   box.textContent = '';
   const peers = [...st.peers.values()].filter((p) => p.clientId);
   if (!peers.length) {
-    box.append(el('p', 'pop-hint', 'When friends are in the call, you can turn each one up or down here. DuoCall remembers it for next time.'));
+    box.append(el('p', 'pop-hint', 'Nobody here yet.'));
     return;
   }
   for (const p of peers) {
@@ -1969,8 +1995,12 @@ function stopCallTimers() {
   st.statsTimer = st.levelTimer = null;
 }
 document.addEventListener('visibilitychange', () => (document.hidden ? stopCallTimers() : startCallTimers()));
-$('volume').oninput = () => { for (const p of st.peers.values()) applyVoiceVolume(p); refreshEchoRefs(); };
-$('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
+
+$('screenVolume').oninput = (e) => {
+  for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value);
+  $('screenVolumePct').textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+  refreshEchoRefs();
+};
 $('shareAudio').onchange = saveSettings;
 $('screenAec').onchange = () => { saveSettings(); st.echo?.setEnabled($('screenAec').checked); };
 $('btnFull').onclick = toggleFullscreen;
@@ -2017,7 +2047,7 @@ function togglePopover(id, anchor) {
   pop.style.left = `${center - wrap.left}px`;
 }
 $('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu', $('btnShare').parentElement); };
-$('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu', $('btnSound')); };
+$('btnSound').onclick = (e) => { e.stopPropagation(); renderFriendVols(); togglePopover('soundMenu', $('btnSound')); };
 for (const m of THEME_MODES) {
   const b = el('button', 'mode-' + m, THEME_LABELS[m]);
   b.dataset.mode = m;

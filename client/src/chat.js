@@ -437,7 +437,8 @@ function sendTo(peers, obj) {
 
 // ---------------------------------------------------------------- profiles / avatars
 function sendProfile(p) {
-  p.dc.send(JSON.stringify({ type: 'profile', a: st.clientId, n: st.settings?.username || '', av: st.avatar || null, ver: st.appVersion }));
+  p.dc.send(JSON.stringify({ type: 'profile', a: st.clientId, n: st.settings?.username || '', av: st.avatar || null, ver: st.appVersion,
+    host: !!st.hosting }));
 }
 
 function onProfile(p, m) {
@@ -445,6 +446,7 @@ function onProfile(p, m) {
   if (p.clientId && p.clientId !== m.a) return; // identity can't change mid-call
   const av = typeof m.av === 'string' && m.av.startsWith('data:image/') && m.av.length < 120000 ? m.av : null;
   p.avatar = av;
+  p.isHost = !!m.host; // the room server runs in their app (tells a host crash from our own network)
   const old = st.profiles[m.a];
   st.profiles[m.a] = { n: String(m.n || '').slice(0, 32), av, t: Date.now() };
   // keep the 30 most recent
@@ -460,7 +462,7 @@ function onProfile(p, m) {
   }
   applyVoiceVolume(p);
   refreshEchoRefs();
-  if (!$('settings').classList.contains('hidden')) renderFriendVols();
+  if (!$('soundMenu').classList.contains('hidden')) renderFriendVols();
   refreshChatGroup();
   if (!old || old.av !== av || old.n !== st.profiles[m.a].n) renderChat(true);
   updateLayout();

@@ -190,7 +190,8 @@ after an update signed with a different key.
 
 ## Changelog
 
-**1.0.4** — Settings window (⚙): sounds, push to talk, each friend's volume, storage; auto-reconnect with "Retry now";
+**1.0.4** — Settings window (⚙): sounds, push to talk, storage; a volume slider per friend in the 🔊 menu;
+a clear message when the host's app crashes; auto-reconnect with "Retry now";
 "Open room again" after the host leaves; replies; version check between friends; tidier chat and Advanced section.
 **1.0.3** — edit and delete messages, message sounds, received-files size limit, clearer chat-switch notes,
 faster chat saving, smaller app (English-only Chromium), less CPU while minimized.
@@ -216,6 +217,11 @@ Up to three people can be in a room; a fourth gets "the room is full". Everyone 
   in the call move over by themselves (a second or two of silence). Send the new code to whoever left.
 - **Your connection drops** (Wi-Fi blinks, laptop sleeps): a bar says "Connection lost" and DuoCall tries to get back in
   every minute, 3 times, then stops. **"Retry now"** tries at once, also after the 3 tries. Your mic, camera and sharing stay on.
+- **The host's app crashes** (or the host loses their connection) without saying goodbye: the bar says
+  "Anya's DuoCall closed unexpectedly" instead of "Connection lost". With three people, the two others stay connected
+  and get "Open room again"; one-to-one, DuoCall still retries 3 times and then says to ask for a new invite code.
+  (DuoCall can tell it's the host and not you: you still reach the other friend directly, or the room connection was
+  closed by the other side while you're online.)
 - **Different versions:** when a friend runs another DuoCall version you get a notice and a ⚠️ on their tile — update both.
 - Sounds: a chime when you start a room, when someone joins and when someone leaves; a soft pop when you send a message and a
   chime when one arrives. Both kinds can be switched off in Settings (⚙).
@@ -227,8 +233,10 @@ The gear button (top right, on the start screen and in a call):
 - **Push to talk** — the mic stays off until you hold a key (Space by default; click the key button and press another key to
   change it). Works while the DuoCall window is in front: other apps can't pass key releases to DuoCall without special permissions.
   While it's on, M shows a hint instead of unmuting.
-- **Friends' volume** — a slider for each person in the call, remembered for next time (on top of the main "Voices" volume).
 - **Storage** — how much the received files may take (500 MB / 2 GB / 10 GB / no limit), how much they use now, and "Open folder".
+
+Each friend's volume is in the call itself: the 🔊 button has one slider per person (one in a 1:1 call, two with three
+people) plus one for a shared screen's sound. DuoCall remembers each friend's level.
 
 The less common options (TURN server, video codec, your own signaling server) stay under **Advanced** on the start screen.
 
