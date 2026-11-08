@@ -1,18 +1,33 @@
 // DuoCall signaling server: rooms of up to MAX_PEERS people, relays WebRTC signaling.
 // Media never passes through here — every pair of participants connects directly (mesh).
 //
-// Protocol v2:
-//   → {type:'join', v:2, room, password}
+// Protocol v3:
+//   ← {type:'hello', v:3, nonce}              on connect
+//   → {type:'join', v:3, room, proof}         proof = HMAC(SHA-256('duocall-v3-join|' + secret),
+//                                              'join|' + room + '|' + nonce) — the secret itself
+//                                              (invite key / server password) never travels
 //   ← {type:'joined', id, peers:[id, …]}      to the newcomer (ids of people already inside)
 //   ← {type:'peer-joined', id}                 to everyone else
 //   ← {type:'peer-left', id}
 //   → {…, to:id}  relayed to that peer as {…, from:myId}; without `to` — to everyone else.
+// Clients wrap everything they send to each other in AES-GCM boxes keyed by the same secret,
+// so this server (and anyone on the network) can neither read nor alter offers/answers.
 // The same file is used by the app (embedded server) and by ../server (standalone).
 const http = require('http');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
-const PROTOCOL = 2;
+const PROTOCOL = 3;
+
+function joinProof(secret, room, nonce) {
+  const key = crypto.createHash('sha256').update('duocall-v3-join|' + secret).digest();
+  return crypto.createHmac('sha256', key).update(`join|${room}|${nonce}`).digest('hex');
+}
+
+function safeEqual(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
 const MAX_PEERS = 3;
 
 function createSignalingServer({ port, password = '', log = () => {}, host = '0.0.0.0' }) {
@@ -37,7 +52,9 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
   wss.on('connection', (ws, req) => {
     ws.isAlive = true;
     ws.id = crypto.randomBytes(6).toString('hex');
+    ws.nonce = crypto.randomBytes(16).toString('base64url');
     ws.on('pong', () => (ws.isAlive = true));
+    send(ws, { type: 'hello', v: PROTOCOL, nonce: ws.nonce, auth: !!password });
     ws.on('message', (raw) => {
       let msg;
       try { msg = JSON.parse(raw); } catch { return; }
@@ -51,7 +68,7 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
         }
         const name = String(msg.room || '').trim().slice(0, 64);
         if (!name) return send(ws, { type: 'error', error: 'no-room' });
-        if (password && msg.password !== password) {
+        if (password && !safeEqual(msg.proof, joinProof(password, name, ws.nonce))) {
           send(ws, { type: 'error', error: 'bad-password' });
           return ws.close();
         }
@@ -110,4 +127,4 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
   });
 }
 
-module.exports = { createSignalingServer, MAX_PEERS, PROTOCOL };
+module.exports = { createSignalingServer, joinProof, MAX_PEERS, PROTOCOL };

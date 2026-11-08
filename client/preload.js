@@ -23,7 +23,12 @@ contextBridge.exposeInMainWorld('duocall', {
   setUnread: (n) => ipcRenderer.invoke('set-unread', n),
   focusWindow: () => ipcRenderer.invoke('focus-window'),
   // attachments
-  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } },
+  // Only real user-provided File objects have a path; it is registered as readable for sending.
+  registerFile: async (file) => {
+    let p = null;
+    try { p = webUtils.getPathForFile(file) || null; } catch {}
+    return p ? ipcRenderer.invoke('att-register', p) : null;
+  },
   attBegin: (id, name) => ipcRenderer.invoke('att-begin', id, name),
   attWrite: (id, chunk) => ipcRenderer.invoke('att-write', id, chunk),
   attEnd: (id) => ipcRenderer.invoke('att-end', id),

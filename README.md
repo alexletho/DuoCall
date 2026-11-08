@@ -61,7 +61,8 @@ npm run dist:mac                                           # on a Mac: .zip with
 RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
 ```
 
-A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
+A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`;
+`DUOCALL_PASSWORD` is checked by HMAC and also serves as the encryption key for messages between participants): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
 then in the client use "Дополнительно → Отдельный сервер".
 
 ## Controls
@@ -127,6 +128,30 @@ Measured (synthetic speech + fan + hum + keyboard): noise between words is −18
 The models run locally (WebAssembly in an AudioWorklet), nothing is sent anywhere. Libraries: `@sapphi-red/web-noise-suppressor` (MIT),
 RNNoise (BSD), GTCRN (MIT).
 
+## Appearance
+
+The palette button (top right on the start screen and in a call): theme **Dark** / **Midnight** / **Light** and the accent color
+(tangerine, mint, sky, grape, rose, lemon). It's remembered.
+
+**Enlarging your own video.** Click your camera tile ("You") or your screen preview: it fills the main area, and the other participants
+move to the side. Click again to put it back.
+
+## Security
+
+- **Calls, chat and files** go straight between participants, encrypted by WebRTC (DTLS-SRTP / DTLS-SCTP).
+- **Signaling** (connection setup through the host's server): every message between participants is sealed with AES-GCM using a key
+  derived from the invite code. The server and anyone on the network see only opaque "boxes" and can't read or alter them,
+  so nobody can slip in their own encryption keys. Tested with a man-in-the-middle proxy: the password, names and keys never show up in traffic,
+  tampered and injected messages are rejected.
+- **The room password is never transmitted**: the server sends a one-time nonce and the client answers with an HMAC proof.
+- **Safety codes**: the "Encrypted" button in the top bar shows 4 emoji for each friend, computed from the actual encryption keys of
+  your connection. Read them to each other: if they match, nobody is in the middle.
+- **Linux sandbox**: Chromium's sandbox is on. The .deb installs a setuid helper (like Google Chrome); an AppImage falls back to `--no-sandbox`
+  only on systems that forbid user namespaces (it prints a warning).
+- **Files**: the app only lets the interface read the `attachments` folder and files you picked yourself; everything else is blocked
+  at the main-process level. On macOS received files get a "downloaded from the internet" mark, so Gatekeeper checks them when opened.
+- Not yet covered: history and files on disk aren't encrypted; no auto-updates; builds are self-signed.
+
 ## Performance
 
 - **Video codec — H.264 by default.** Each sender picks the codec for their own video (`RTCRtpEncodingParameters.codec`). On a Mac
@@ -161,7 +186,7 @@ only on your computer.
 **Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
 ~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
 
-**Reactions.** Hover a message and click ☺: 👍 😂 ❤️ 🔥 😮 😢. Click a reaction under a message to add or remove your own.
+**Reactions.** Hover a message and click ☺ — 24 to choose from (👍 😂 ❤️ 🔥 … 💩 🍿 🎮). Click a reaction under a message to add or remove your own.
 Hovering a reaction shows who reacted.
 
 **Files up to 200 MB.** The paperclip button, dragging a file onto the window, or Ctrl/⌘+V (for example a screenshot).

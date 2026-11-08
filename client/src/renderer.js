@@ -7,7 +7,7 @@
 // with replaceTrack(), so turning camera / screen on and off never needs renegotiation.
 // Chat runs over a pre-negotiated DataChannel on each connection.
 const SLOT = { AUDIO: 0, CAM: 1, SCREEN: 2, SCREEN_AUDIO: 3 };
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 const PRESETS = {
   '720p30':  { w: 1280, h: 720,  fps: 30, kbps: 4000 },
@@ -47,6 +47,8 @@ const ICON_PATHS = {
   send: '<path d="M21 3L10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5z"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  shield: '<path d="M12 21.5s7.5-3.4 7.5-9.6V5.6L12 2.5 4.5 5.6v6.3c0 6.2 7.5 9.6 7.5 9.6z"/><path d="M8.8 12l2.2 2.2 4.3-4.4"/>',
+  palette: '<path d="M12 2.5a9.5 9.5 0 0 0 0 19c1.3 0 2-.9 2-1.9 0-.5-.2-.9-.5-1.3-.3-.3-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8h2.2a4.5 4.5 0 0 0 4.5-4.5c0-4.5-4.3-8.2-9.5-8.2z"/><circle cx="7.5" cy="11.5" r="1.2"/><circle cx="10.5" cy="7.5" r="1.2"/><circle cx="15.5" cy="8" r="1.2"/>',
   clip: '<path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
 };
 function iconSvg(name) {
@@ -113,6 +115,50 @@ function storeSet(key, value) {
   window.duocall?.storeSet?.(key, json).catch?.((e) => console.warn('store failed', key, e));
 }
 
+// ---------------------------------------------------------------- appearance
+const THEME_MODES = ['dark', 'midnight', 'light'];
+const ACCENTS = {
+  tangerine: ['#ff8a3d', '#ffa25f', '#2a1205'],
+  mint: ['#2fd18c', '#57e2a6', '#03261a'],
+  sky: ['#4aa8ff', '#72bcff', '#041f3b'],
+  grape: ['#a47cff', '#b999ff', '#1c0a44'],
+  rose: ['#ff5c8a', '#ff80a5', '#3d0716'],
+  lemon: ['#ffcf33', '#ffdb66', '#352800'],
+};
+
+function applyTheme() {
+  const t = st.theme || {};
+  const mode = THEME_MODES.includes(t.mode) ? t.mode : 'dark';
+  const [accent, hi, ink] = ACCENTS[t.accent] || ACCENTS.tangerine;
+  const root = document.documentElement;
+  root.dataset.mode = mode;
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-hi', hi);
+  root.style.setProperty('--accent-ink', ink);
+  for (const b of document.querySelectorAll('#modeSeg button')) b.classList.toggle('active', b.dataset.mode === mode);
+  for (const b of document.querySelectorAll('#accentRow button')) b.classList.toggle('active', b.dataset.accent === (t.accent || 'tangerine'));
+}
+
+function setTheme(patch) {
+  st.theme = { ...(st.theme || {}), ...patch };
+  applyTheme();
+  saveSettings();
+}
+
+// Small floating popovers anchored to a button (theme, security).
+function openFloat(id, anchor) {
+  const pop = $(id);
+  const wasOpen = !pop.classList.contains('hidden');
+  document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden'));
+  if (wasOpen) return false;
+  pop.classList.remove('hidden');
+  const a = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth;
+  pop.style.left = `${Math.min(Math.max(8, a.right - w), window.innerWidth - w - 8)}px`;
+  pop.style.top = `${a.bottom + 8}px`;
+  return true;
+}
+
 // ---------------------------------------------------------------- settings
 const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUser', 'turnPass', 'codec'];
 function loadSettings() {
@@ -122,6 +168,8 @@ function loadSettings() {
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
   st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
+  st.theme = saved.theme && typeof saved.theme === 'object' ? saved.theme : { mode: 'dark', accent: 'tangerine' };
+  applyTheme();
   st.clientId = saved.clientId || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const q = new URLSearchParams(location.search); // handy for testing: ?server=...&room=...
   if (q.get('server')) $('serverUrl').value = q.get('server');
@@ -136,6 +184,7 @@ function saveSettings() {
   s.shareAudio = $('shareAudio').checked;
   s.screenAec = $('screenAec').checked;
   s.noise = st.noiseMode;
+  s.theme = st.theme;
   s.clientId = st.clientId;
   storeSet('duocall', s);
   return s;
@@ -192,7 +241,7 @@ class Peer {
     const screenLabel = el('span', 'chip', 'Screen');
     screenTile.append(screenLabel);
     screenTile.title = 'Show this screen large';
-    screenTile.onclick = () => { st.focus = this.id; updateLayout(); };
+    screenTile.onclick = () => { st.focus = this.id; st.selfFocus = null; updateLayout(); };
 
     const voice = el('audio'); voice.autoplay = true;
     const screenAudio = el('audio'); screenAudio.autoplay = true;
@@ -462,16 +511,22 @@ function updateLayout() {
   const grid = $('stageGrid');
   const stageScreen = $('stageScreen');
   const tiles = $('tiles');
-  const anchor = $('tileLocalCam'); // remote tiles go before the local ones
+  const anchor = $('localAnchor'); // remote tiles go before the local ones
+
+  // Your own camera / screen preview can be enlarged onto the stage (click it; click to go back).
+  if (st.selfFocus === 'cam' && !st.local.cam) st.selfFocus = null;
+  if (st.selfFocus === 'screen' && !st.local.screen) st.selfFocus = null;
+  const self = st.selfFocus;
+  const selfTile = self === 'cam' ? $('tileLocalCam') : self === 'screen' ? $('tileLocalScreen') : null;
 
   peers.forEach(updatePeerCard);
 
   for (const p of peers) {
     const sharing = p.connected && p.remote.screen;
-    if (focus) {
-      // Screen-share mode: the focused screen fills the stage, everyone else goes to the side.
+    if (focus || self) {
+      // Something big is on the stage: everyone else goes to the side.
       place(p.dom.card, tiles, anchor);
-      if (p === focus) {
+      if (p === focus && !self) {
         place(p.dom.screen, stageScreen);
         p.dom.screenTile.remove();
       } else if (sharing) {
@@ -487,10 +542,21 @@ function updateLayout() {
       p.dom.screen.remove();
     }
   }
-  stageScreen.classList.toggle('hidden', !focus);
-  grid.classList.toggle('hidden', !!focus || !peers.length);
+  for (const t of [$('tileLocalCam'), $('tileLocalScreen')]) {
+    if (t === selfTile) {
+      place(t, $('stage'), $('stats'));
+      t.classList.add('self-big');
+      t.title = 'Click to make it small again';
+    } else {
+      if (t.parentElement !== tiles) place(t, tiles);
+      t.classList.remove('self-big');
+      t.title = 'Click to enlarge';
+    }
+  }
+  stageScreen.classList.toggle('hidden', !focus || !!self);
+  grid.classList.toggle('hidden', !!focus || !!self || !peers.length);
   grid.dataset.count = String(peers.length);
-  $('placeholder').classList.toggle('hidden', peers.length > 0);
+  $('placeholder').classList.toggle('hidden', peers.length > 0 || !!self);
   $('placeholderText').textContent = st.ws ? 'Waiting for friends…' : 'Connecting…';
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
@@ -520,9 +586,10 @@ function updateLayout() {
   $('btnShare').classList.toggle('live', !!st.local.screen);
   $('shareLabel').textContent = st.local.screen ? 'Stop' : 'Share';
   $('btnShare').title = st.local.screen ? 'Stop sharing (S)' : 'Share your screen (S)';
-  $('btnFull').classList.toggle('hidden', !(focus || connected.some((p) => p.remote.cam)));
+  $('btnFull').classList.toggle('hidden', !(focus || self || connected.some((p) => p.remote.cam)));
   $('screenVolumeWrap').classList.toggle('hidden', !sharers.some((p) => p.remote.screenAudio));
 
+  if (!$('secMenu').classList.contains('hidden')) renderSecurity();
   const canChat = peers.some((p) => p.dc?.readyState === 'open');
   $('btnAttach').disabled = !canChat;
   $('chatInput').disabled = !canChat;
@@ -533,6 +600,21 @@ function updateLayout() {
     st.shownUnread = st.unread;
     window.duocall?.setUnread(st.unread);
   }
+}
+
+// Encryption / safety-code popover.
+async function renderSecurity() {
+  const box = $('secList');
+  const peers = [...st.peers.values()].filter((p) => p.connected);
+  const rows = await Promise.all(peers.map(async (p) => [p.name, await safetyCode(p)]));
+  box.textContent = '';
+  if (!rows.length) box.append(el('p', 'sec-empty', 'Codes appear when friends are connected.'));
+  for (const [name, code] of rows) {
+    const row = el('div', 'sec-row');
+    row.append(el('span', 'sec-name', name), el('span', 'sec-code', code || '…'));
+    box.append(row);
+  }
+  $('secWarn').classList.toggle('hidden', st.protectedRoom !== false);
 }
 
 // Highlight whoever is speaking.
@@ -546,13 +628,77 @@ function pollLevels() {
   }
 }
 
+// ---------------------------------------------------------------- signaling security
+// Everything participants send each other through the signaling server (offers/answers with
+// the DTLS fingerprints, ICE candidates, names) is sealed with AES-GCM under a key derived
+// from the invite secret. The server only relays opaque boxes; anyone without the invite code
+// can neither read nor forge them — so nobody can slip their own keys into the call.
+// The room password is never sent: the server checks an HMAC over a one-time nonce.
+const te = new TextEncoder();
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const sha256 = (str) => crypto.subtle.digest('SHA-256', te.encode(str));
+
+async function deriveKeys(secret) {
+  st.joinKey = await crypto.subtle.importKey('raw', await sha256('duocall-v3-join|' + secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  st.boxKey = await crypto.subtle.importKey('raw', await sha256('duocall-v3-box|' + secret),
+    { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
+async function joinProof(room, nonce) {
+  const sig = await crypto.subtle.sign('HMAC', st.joinKey, te.encode(`join|${room}|${nonce}`));
+  return [...new Uint8Array(sig)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+async function seal(body) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, st.boxKey, te.encode(JSON.stringify({ ...body, t: Date.now() })));
+  return { iv: b64(iv), ct: b64(ct) };
+}
+
+async function unseal(box) {
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) }, st.boxKey, unb64(box.ct));
+  const body = JSON.parse(new TextDecoder().decode(pt));
+  if (!(Math.abs(Date.now() - body.t) < 10 * 60 * 1000)) throw new Error('stale message'); // replay guard
+  return body;
+}
+
+// Per-pair safety code: 4 emoji from both DTLS certificate fingerprints. If friends see the
+// same code, the encrypted connection really ends at them (no one in the middle).
+const SAFETY_EMOJI = ['🐶', '🐱', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🦉', '🦄',
+  '🐝', '🐢', '🐙', '🦀', '🐳', '🐬', '🦋', '🌵', '🌲', '🌻', '🍄', '🌈', '⭐', '🌙', '☀️', '⚡',
+  '🔥', '❄️', '🍎', '🍌', '🍉', '🍇', '🍓', '🍒', '🍍', '🥑', '🍕', '🍔', '🌮', '🍩', '🍪', '🎂',
+  '⚽', '🏀', '🎸', '🎧', '🎮', '🚀', '🚗', '⛵', '✈️', '🏠', '⏰', '🔑', '💡', '📷', '🎁', '⚓'];
+const fingerprint = (sdp) => /a=fingerprint:sha-256 ([0-9A-F:]+)/i.exec(sdp || '')?.[1]?.toUpperCase();
+
+async function safetyCode(p) {
+  const a = fingerprint(p.pc?.localDescription?.sdp);
+  const b = fingerprint(p.pc?.remoteDescription?.sdp);
+  if (!a || !b) return null;
+  const h = new Uint8Array(await sha256([a, b].sort().join('|')));
+  const bits = (h[0] << 16) | (h[1] << 8) | h[2];
+  return [18, 12, 6, 0].map((sh) => SAFETY_EMOJI[(bits >> sh) & 63]).join(' ');
+}
+
 // ---------------------------------------------------------------- signaling
-function send(msg) {
+function sendServer(msg) {
   if (st.ws && st.ws.readyState === WebSocket.OPEN) st.ws.send(JSON.stringify(msg));
 }
 
+// Messages for other participants: sealed, sent in order.
+function send(msg) {
+  const { to, ...body } = msg;
+  const ws = st.ws;
+  st.txChain = (st.txChain || Promise.resolve()).then(async () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const box = await seal(body);
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'box', to, ...box }));
+  }).catch((e) => console.warn('send failed', e));
+}
+
 // Try every address in parallel (LAN / Tailscale / internet) — first one that opens wins.
-function connectSignaling(urls, room, password) {
+function connectSignaling(urls, room) {
   return new Promise((resolve, reject) => {
     let winner = null;
     let failed = 0;
@@ -585,8 +731,15 @@ function connectSignaling(urls, room, password) {
         clearTimeout(timer);
         for (const other of sockets) if (other !== ws) other.close();
         useSocket(ws);
-        send({ type: 'join', v: PROTOCOL, room, password });
-        resolve();
+        // the server greets with a nonce; we answer with an HMAC proof (see onSignal 'hello')
+        st.helloWait = {
+          room,
+          resolve,
+          timer: setTimeout(() => {
+            st.helloWait = null;
+            reject(new Error('The host has an older DuoCall — update to the same version'));
+          }, 5000),
+        };
       };
     }
     if (!urls.length) reject(new Error('No addresses to connect to'));
@@ -595,6 +748,9 @@ function connectSignaling(urls, room, password) {
 
 function useSocket(ws) {
   st.ws = ws;
+  st.rxChain = Promise.resolve();
+  st.txChain = Promise.resolve();
+  st.badBoxes = 0;
   ws.onerror = null;
   ws.onclose = () => {
     if (st.ws !== ws || st.leaving) return;
@@ -604,10 +760,28 @@ function useSocket(ws) {
     setStatus(st.hosting ? 'Room server stopped'
       : 'Room closed — the host left or the connection dropped', 'bad');
   };
+  const PEER_TYPES = new Set(['offer', 'answer', 'ice', 'state']);
   ws.onmessage = (e) => {
     let msg;
     try { msg = JSON.parse(e.data); } catch { return; }
-    onSignal(msg).catch((err) => console.error('signal error', msg.type, err));
+    // handle strictly in order (unsealing is async)
+    st.rxChain = (st.rxChain || Promise.resolve()).then(async () => {
+      if (st.ws !== ws) return;
+      if (msg.type === 'box') {
+        let body;
+        try {
+          body = await unseal(msg);
+        } catch {
+          st.badBoxes = (st.badBoxes || 0) + 1;
+          if (st.badBoxes === 3) toast("Ignoring messages that don't match this room's invite code");
+          return;
+        }
+        if (!PEER_TYPES.has(body.type)) return;
+        return onSignal({ ...body, from: msg.from });
+      }
+      if (PEER_TYPES.has(msg.type)) return; // unsealed peer messages are never trusted
+      return onSignal(msg);
+    }).catch((err) => console.error('signal error', msg.type, err));
   };
 }
 
@@ -615,6 +789,20 @@ async function onSignal(msg) {
   const from = msg.from;
   const p = from ? st.peers.get(from) : null;
   switch (msg.type) {
+    case 'hello': {
+      const w = st.helloWait;
+      if (!w) return;
+      st.helloWait = null;
+      clearTimeout(w.timer);
+      if ((msg.v || 0) < PROTOCOL) {
+        await leave();
+        return joinError('The host has an older DuoCall — update to the same version');
+      }
+      sendServer({ type: 'join', v: PROTOCOL, room: w.room, proof: await joinProof(w.room, msg.nonce) });
+      w.resolve();
+      break;
+    }
+
     case 'joined':
       if (!Array.isArray(msg.peers)) {
         await leave();
@@ -1256,6 +1444,8 @@ async function peerStats(p) {
     const bwe = pair.availableOutgoingBitrate ? (pair.availableOutgoingBitrate / 1e6).toFixed(1) + ' Mbit/s' : '—';
     head += ` — ping ${rtt} · ${relay ? 'via TURN' : 'direct'} · upload up to ${bwe}`;
   }
+  const code = await safetyCode(p);
+  if (code) lines.push(`  safety code: ${code}`);
   return [head, ...lines];
 }
 
@@ -1294,6 +1484,9 @@ function requireName() {
 }
 
 async function enterCall({ urls, room, password }) {
+  // Invite key (or the server password). Without one, the room name is the only shared secret.
+  st.protectedRoom = !!password;
+  await deriveKeys(password || 'room:' + room);
   joinError('');
   st.settings = saveSettings();
   st.leaving = false;
@@ -1305,7 +1498,7 @@ async function enterCall({ urls, room, password }) {
   await startMic();
   updateLayout();
   try {
-    await connectSignaling(urls, room, password);
+    await connectSignaling(urls, room);
   } catch (err) {
     await leave();
     joinError(err.message);
@@ -1368,7 +1561,7 @@ function joinByServer() {
 
 async function leave() {
   st.leaving = true;
-  send({ type: 'leave' });
+  sendServer({ type: 'leave' });
   if (st.ws) { st.ws.onclose = null; st.ws.close(); }
   st.ws = null;
   closeAllPeers();
@@ -1421,7 +1614,7 @@ document.addEventListener('fullscreenchange', () => {
 });
 // Shortcuts use physical keys, so they work with any keyboard layout.
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closePopovers();
+  if (e.key === 'Escape') { closePopovers(); document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden')); }
   if ($('call').classList.contains('hidden') || e.target.matches('input, select, textarea')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const actions = {
@@ -1453,6 +1646,28 @@ function togglePopover(id, anchor) {
 }
 $('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu', $('btnShare').parentElement); };
 $('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu', $('btnSound')); };
+for (const m of THEME_MODES) {
+  const b = el('button', null, m[0].toUpperCase() + m.slice(1));
+  b.dataset.mode = m;
+  b.onclick = () => setTheme({ mode: m });
+  $('modeSeg').append(b);
+}
+for (const [name, [color]] of Object.entries(ACCENTS)) {
+  const b = el('button', 'swatch');
+  b.dataset.accent = name;
+  b.title = name[0].toUpperCase() + name.slice(1);
+  b.style.background = color;
+  b.onclick = () => setTheme({ accent: name });
+  $('accentRow').append(b);
+}
+applyTheme();
+$('btnThemeJoin').onclick = (e) => { e.stopPropagation(); openFloat('themeMenu', e.currentTarget); };
+$('btnThemeCall').onclick = (e) => { e.stopPropagation(); openFloat('themeMenu', e.currentTarget); };
+$('btnSecurity').onclick = (e) => { e.stopPropagation(); if (openFloat('secMenu', e.currentTarget)) renderSecurity(); };
+for (const id of ['themeMenu', 'secMenu']) $(id).addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => document.querySelectorAll('.float-pop').forEach((x) => x.classList.add('hidden')));
+$('tileLocalCam').onclick = () => { st.selfFocus = st.selfFocus === 'cam' ? null : 'cam'; updateLayout(); };
+$('tileLocalScreen').onclick = () => { st.selfFocus = st.selfFocus === 'screen' ? null : 'screen'; updateLayout(); };
 $('btnMicMenu').onclick = (e) => { e.stopPropagation(); togglePopover('micMenu', $('btnMic').parentElement); };
 for (const id of ['shareMenu', 'soundMenu', 'micMenu']) $(id).addEventListener('click', (e) => e.stopPropagation());
 for (const b of $('noiseSeg').querySelectorAll('button')) b.onclick = () => setNoiseMode(b.dataset.ns);

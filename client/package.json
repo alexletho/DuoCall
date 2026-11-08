@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",
@@ -82,7 +82,8 @@
         "libatspi2.0-0",
         "libuuid1",
         "libsecret-1-0"
-      ]
+      ],
+      "afterInstall": "build/linux-after-install.sh"
     }
   },
   "dependencies": {

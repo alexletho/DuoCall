@@ -308,6 +308,44 @@ const ATT_MAX = 200 * 1024 * 1024;
 const attDir = () => path.join(app.getPath('userData'), 'attachments');
 const writing = new Map(); // id -> { fd, file, size }
 const safeId = (id) => /^[\w-]{8,64}$/.test(String(id));
+// Which files the renderer may read/open: anything inside the attachments folder, plus files
+// the user picked to send. Picked paths are registered by the preload straight from the File
+// object (webUtils.getPathForFile), so a compromised page can't make up arbitrary paths.
+const allowedFile = () => path.join(app.getPath('userData'), 'allowed-files.json');
+let allowed = null;
+function allowedSet() {
+  if (!allowed) {
+    try { allowed = new Set(JSON.parse(fs.readFileSync(allowedFile(), 'utf8'))); } catch { allowed = new Set(); }
+  }
+  return allowed;
+}
+function realOrNull(p) { try { return fs.realpathSync(String(p)); } catch { return null; } }
+function mayAccess(file) {
+  const real = realOrNull(file);
+  if (!real) return null;
+  const root = realOrNull(attDir());
+  if (root && real.startsWith(root + path.sep)) return real;
+  return allowedSet().has(real) ? real : null;
+}
+ipcMain.handle('att-register', (_e, file) => {
+  const real = realOrNull(file);
+  if (!real || !fs.statSync(real).isFile()) return null;
+  const set = allowedSet();
+  set.delete(real);
+  set.add(real);
+  const list = [...set].slice(-5000);
+  allowed = new Set(list);
+  try { fs.writeFileSync(allowedFile(), JSON.stringify(list)); } catch {}
+  return real;
+});
+
+// macOS: mark received files as downloaded, so Gatekeeper checks them when opened (like browsers do).
+function quarantine(file) {
+  if (process.platform !== 'darwin') return;
+  const value = `0081;${Math.floor(Date.now() / 1000).toString(16)};DuoCall;`;
+  require('child_process').execFile('xattr', ['-w', 'com.apple.quarantine', value, file], () => {});
+}
+
 const safeName = (name) => (String(name).replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 160) || 'file');
 
 ipcMain.handle('att-begin', (_e, id, name) => {
@@ -334,6 +372,7 @@ ipcMain.handle('att-end', (_e, id) => {
   if (!w) throw new Error('not open');
   fs.closeSync(w.fd);
   writing.delete(id);
+  quarantine(w.file);
   return w.file;
 });
 ipcMain.handle('att-abort', (_e, id) => {
@@ -353,10 +392,14 @@ ipcMain.handle('att-save', (_e, id, name, data) => { // small things like pasted
   return file;
 });
 ipcMain.handle('att-info', (_e, file) => {
-  try { const s = fs.statSync(file); return { exists: s.isFile(), size: s.size }; } catch { return { exists: false, size: 0 }; }
+  const real = mayAccess(file);
+  if (!real) return { exists: false, size: 0 };
+  try { const s = fs.statSync(real); return { exists: s.isFile(), size: s.size }; } catch { return { exists: false, size: 0 }; }
 });
 ipcMain.handle('att-read', async (_e, file, offset, length) => {
-  const fh = await fs.promises.open(file, 'r');
+  const real = mayAccess(file);
+  if (!real) throw new Error('not allowed');
+  const fh = await fs.promises.open(real, 'r');
   try {
     const buf = Buffer.alloc(Math.min(length, 4 * 1024 * 1024));
     const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
@@ -365,8 +408,14 @@ ipcMain.handle('att-read', async (_e, file, offset, length) => {
     await fh.close();
   }
 });
-ipcMain.handle('att-open', (_e, file) => shell.openPath(String(file)));
-ipcMain.handle('att-show', (_e, file) => shell.showItemInFolder(String(file)));
+ipcMain.handle('att-open', (_e, file) => {
+  const real = mayAccess(file);
+  return real ? shell.openPath(real) : 'not allowed';
+});
+ipcMain.handle('att-show', (_e, file) => {
+  const real = mayAccess(file);
+  if (real) shell.showItemInFolder(real);
+});
 
 // Noise suppression models (wasm) — fetch() can't read file:// URLs, so the renderer asks here.
 ipcMain.handle('read-asset', (_e, name) => {

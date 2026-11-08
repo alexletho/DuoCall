@@ -10,6 +10,7 @@
 <body>
   <!-- ===== Start screen ===== -->
   <section id="join" class="screen">
+    <button id="btnThemeJoin" class="top-btn icon-only corner" title="Colors"><span class="ico" data-icon="palette"></span></button>
     <div class="join-wrap">
       <div class="brand">
         <img src="logo.png" class="logo" alt="" width="112" height="112" />
@@ -89,6 +90,8 @@
       <span id="status" class="status">Connecting…</span>
       <span id="remoteFlags" class="flags"></span>
       <span class="spacer"></span>
+      <button id="btnSecurity" class="top-btn" title="Encryption and safety codes"><span class="ico" data-icon="shield"></span><span class="lbl">Encrypted</span></button>
+      <button id="btnThemeCall" class="top-btn icon-only" title="Colors"><span class="ico" data-icon="palette"></span></button>
       <span id="invite" class="invite hidden">
         <span id="inviteInfo" class="invite-info"></span>
         <button id="btnCopyInvite" class="btn small primary"><span class="ico" data-icon="copy"></span><span class="lbl">Copy invite</span></button>
@@ -108,6 +111,7 @@
     </main>
 
     <aside id="tiles">
+      <div id="localAnchor" hidden></div>
       <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span class="chip">You</span></div>
       <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span class="chip">Your screen</span></div>
     </aside>
@@ -228,6 +232,21 @@
   </div>
 
   <div id="reactPicker" class="react-picker hidden"></div>
+
+  <div id="themeMenu" class="float-pop hidden">
+    <div class="pop-title">Theme</div>
+    <div class="seg seg-3" id="modeSeg"></div>
+    <div class="pop-title">Accent color</div>
+    <div class="swatches" id="accentRow"></div>
+  </div>
+
+  <div id="secMenu" class="float-pop hidden">
+    <div class="pop-title">End-to-end encrypted</div>
+    <p class="pop-hint">Calls, chat and files go straight between you, encrypted. Read your codes to each other: if they match,
+      nobody is in the middle.</p>
+    <div id="secList"></div>
+    <p id="secWarn" class="pop-warn hidden">This room uses a server without a password — anyone who knows the room name can try to join.</p>
+  </div>
 
   <script src="echo.js"></script>
   <script src="renderer.js"></script>

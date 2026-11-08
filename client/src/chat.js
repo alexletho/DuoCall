@@ -15,7 +15,9 @@ const DC_HIGH = 8 * 1024 * 1024;      // pause sending above this much buffered 
 const DC_LOW = 2 * 1024 * 1024;
 const SYNC_BATCH = 180 * 1024;        // keep each sync message well under SCTP limits
 const RENDER_PAGE = 150;              // messages rendered at once ("Show earlier" adds more)
-const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢'];
+// The first six are the original set (kept in this order for older history).
+const REACTIONS = ['👍', '😂', '❤️', '🔥', '😮', '😢', '👎', '🤣', '😡', '🎉', '👏', '🙏',
+  '💯', '🤔', '👀', '😎', '🥳', '😴', '🤯', '🤡', '💩', '🫡', '🍿', '🎮'];
 const PROFILES_KEY = 'duocall-profiles';
 const AVATAR_KEY = 'duocall-avatar';
 const FILES_KEY = 'duocall-files';
@@ -388,7 +390,7 @@ async function attachFiles(fileList) {
     if (file.size === 0) continue;
     const id = uuid();
     const name = file.name || `pasted-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`;
-    let path = window.duocall?.pathForFile?.(file) || null;
+    let path = (await window.duocall?.registerFile?.(file)) || null;
     if (window.duocall && !path) {
       // pasted image / dragged from a browser: keep a copy so it can be re-sent later
       try { path = await window.duocall.attSave(id, name, new Uint8Array(await file.arrayBuffer())); } catch {}
