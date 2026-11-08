@@ -1,6 +1,6 @@
 # DuoCall
 
-A minimal Discord replacement for two people: voice, camera, chat, and screen or window sharing at **720p/1080p · 30/60 fps** **with sound**.
+A minimal Discord replacement for a small group (**up to 3 people**): voice, camera, chat with history, and screen or window sharing at **720p/1080p · 30/60 fps** **with sound**.
 Works on macOS and Linux (X11 and Wayland).
 
 - `client/`: an Electron app (UI, WebRTC, screen capture)
@@ -61,7 +61,7 @@ npm run dist:mac                                           # on a Mac: .zip with
 RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
 ```
 
-A standalone signaling server (if you want a permanent one on a VPS): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
+A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
 then in the client use "Дополнительно → Отдельный сервер".
 
 ## Controls
@@ -100,10 +100,23 @@ The system sound also contains the call itself (the other person's voice). To st
 from the stream (echo cancellation). Side effect: while the other person is talking, the shared sound gets slightly quieter. If you're
 showing music and wearing headphones, this can be turned off under "Дополнительно" on the start screen.
 
+## Up to 3 people
+
+Up to three people can be in a room; a fourth gets "the room is full". Everyone connects to everyone directly, with no server in between.
+If several people share a screen at once, the viewer has one screen on the stage and the rest as small tiles on the side. Click a tile to swap.
+
+The cost of direct connections: **whoever shares sends a separate stream to each viewer**. With two viewers at 1080p · 60 that means ~26 Mbit/s
+of upload and two encodes at once (the app shows a reminder about this). If viewers stutter, pick 1080p · 30 or 720p.
+
 ## Chat
 
-The chat goes directly between you (P2P), not through a server. Links open in the regular browser. While the window isn't focused,
+The chat goes directly between participants, not through a server. Links open in the regular browser. While the window isn't focused,
 new messages trigger a system notification. In fullscreen mode they appear as pop-ups at the bottom.
+
+**History is saved** on each computer (the last 5000 messages, in the `chat-history.json` file in the app's data folder) and
+survives restarts and even a crash. When someone joins the room, participants send each other the messages they're missing,
+so everyone has the same history even if someone missed part of the conversation. "Очистить" deletes the history only
+on your computer; the others keep theirs, and the next call may bring it back.
 
 ## Platform notes
 

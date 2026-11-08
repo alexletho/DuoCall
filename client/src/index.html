@@ -12,14 +12,14 @@
   <section id="join" class="screen">
     <div class="card">
       <h1>DuoCall</h1>
-      <p class="muted">Звонки и шаринг экрана на двоих</p>
+      <p class="muted">Звонки и шаринг экрана — до 3 человек</p>
 
       <label>Ваше имя
         <input id="username" maxlength="32" placeholder="Как вас называть" autocomplete="off" />
       </label>
 
       <button id="btnHost" class="primary big">Создать комнату</button>
-      <p id="hostHint" class="muted small">Код приглашения скопируется — отправьте его собеседнику.</p>
+      <p id="hostHint" class="muted small">Код приглашения скопируется — отправьте его тем, кого зовёте (до 2 человек).</p>
 
       <div class="divider"><span>или</span></div>
 
@@ -79,18 +79,17 @@
 
     <main id="stage">
       <div id="placeholder" class="placeholder">
-        <div class="avatar" id="avatar">?</div>
-        <div id="placeholderText">Ждём собеседника…</div>
+        <div class="avatar">…</div>
+        <div id="placeholderText">Ждём собеседников…</div>
       </div>
-      <video id="remoteScreen" autoplay playsinline muted></video>
-      <video id="remoteCam" autoplay playsinline muted></video>
+      <div id="stageGrid" class="stage-grid hidden"></div>
+      <div id="stageScreen" class="stage-screen hidden"></div>
       <pre id="stats" class="stats hidden"></pre>
       <button id="btnFull" class="fullbtn overlay hidden" title="На весь экран (F)">На весь экран</button>
       <div id="toasts" class="toasts"></div>
     </main>
 
     <aside id="tiles">
-      <div class="tile" id="tileRemoteCam"><span id="remoteCamLabel">Собеседник</span></div>
       <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span>Вы</span></div>
       <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span>Ваш экран</span></div>
     </aside>
@@ -98,6 +97,8 @@
     <aside id="chat" class="chat hidden">
       <div class="chat-head">
         <strong>Чат</strong>
+        <span class="spacer"></span>
+        <button id="btnChatClear" class="ghost small-btn" title="Удалить историю на этом компьютере">Очистить</button>
         <button id="btnChatClose" class="ghost small-btn" title="Закрыть (C)">✕</button>
       </div>
       <div id="chatList" class="chat-list">
@@ -109,8 +110,7 @@
       </div>
     </aside>
 
-    <audio id="remoteAudio" autoplay></audio>
-    <audio id="remoteScreenAudio" autoplay></audio>
+    <div id="audioSinks" hidden></div>
 
     <footer class="controls">
       <button id="btnMic" class="toggle on" title="Микрофон (M)">Микрофон</button>
@@ -127,7 +127,7 @@
         </label>
         <button id="btnShare" class="toggle" title="Показать экран или окно (S)">Показать экран</button>
       </div>
-      <label class="volume" title="Громкость голоса собеседника">🎙
+      <label class="volume" title="Громкость голосов">🎙
         <input id="volume" type="range" min="0" max="1" step="0.05" value="1" />
       </label>
       <label id="screenVolumeWrap" class="volume hidden" title="Громкость звука трансляции">🖥

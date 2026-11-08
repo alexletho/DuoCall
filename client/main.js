@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const os = require('os');
 const crypto = require('crypto');
 const { createSignalingServer } = require('./signaling');
@@ -186,3 +187,17 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
+
+// Chat history lives in a plain file (written atomically) rather than localStorage, which
+// Chromium flushes lazily — a crash would lose the latest messages.
+const chatFile = () => path.join(app.getPath('userData'), 'chat-history.json');
+ipcMain.handle('chat-load', () => {
+  try { return JSON.parse(fs.readFileSync(chatFile(), 'utf8')); } catch { return null; }
+});
+ipcMain.handle('chat-save', (_e, list) => {
+  if (!Array.isArray(list)) return false;
+  const tmp = chatFile() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(list));
+  fs.renameSync(tmp, chatFile());
+  return true;
+});
