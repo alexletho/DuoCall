@@ -1,142 +1,164 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'" />
+        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'" />
   <title>DuoCall</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- ===== Join screen ===== -->
+  <!-- ===== Start screen ===== -->
   <section id="join" class="screen">
-    <div class="card">
-      <img src="logo.png" class="logo" alt="" width="96" height="96" />
-      <h1>DuoCall</h1>
-      <p class="muted">Звонки и шаринг экрана — до 3 человек</p>
+    <div class="join-wrap">
+      <div class="brand">
+        <img src="logo.png" class="logo" alt="" width="112" height="112" />
+        <h1>DuoCall</h1>
+        <p class="tagline">Hang out, talk and share screens.<br />Just you and up to two friends.</p>
+      </div>
 
-      <label>Ваше имя
-        <input id="username" maxlength="32" placeholder="Как вас называть" autocomplete="off" />
-      </label>
-
-      <button id="btnHost" class="primary big">Создать комнату</button>
-      <p id="hostHint" class="muted small">Код приглашения скопируется — отправьте его тем, кого зовёте (до 2 человек).</p>
-
-      <div class="divider"><span>или</span></div>
-
-      <label>Код приглашения
-        <input id="inviteCode" placeholder="duo:…" autocomplete="off" spellcheck="false" />
-      </label>
-      <button id="btnJoinCode">Подключиться по коду</button>
-
-      <details>
-        <summary>Дополнительно</summary>
-        <label>TURN URL <span class="muted">(если напрямую не соединяется)</span>
-          <input id="turnUrl" placeholder="turn:example.com:3478" />
+      <div class="panel join-panel">
+        <label class="field">
+          <span>Your name</span>
+          <input id="username" maxlength="32" placeholder="What should friends call you?" autocomplete="off" />
         </label>
-        <div class="row">
-          <label>TURN логин <input id="turnUser" autocomplete="off" /></label>
-          <label>TURN пароль <input id="turnPass" type="password" autocomplete="off" /></label>
+
+        <button id="btnHost" class="btn primary big">Start a room</button>
+        <p id="hostHint" class="hint">An invite code gets copied — send it to up to two friends.</p>
+
+        <div class="divider"><span>or join a friend</span></div>
+
+        <div class="inline">
+          <input id="inviteCode" placeholder="Paste an invite code (duo:…)" autocomplete="off" spellcheck="false" />
+          <button id="btnJoinCode" class="btn">Join</button>
         </div>
-        <label>Предпочитаемый видеокодек
-          <select id="codec">
-            <option value="auto">Авто (VP8)</option>
-            <option value="video/H264">H.264 (аппаратный на macOS)</option>
-            <option value="video/VP9">VP9</option>
-            <option value="video/AV1">AV1</option>
-          </select>
-        </label>
-        <label class="check">
-          <input id="screenAec" type="checkbox" checked />
-          Убирать мой звонок из звука трансляции (чтобы собеседник не слышал себя)
-        </label>
-        <div class="subhead">Отдельный сервер</div>
-        <label>Адрес сервера
-          <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
-        </label>
-        <div class="row">
-          <label>Комната <input id="room" placeholder="наша-комната" /></label>
-          <label>Пароль <input id="password" type="password" autocomplete="off" /></label>
-        </div>
-        <button id="btnJoinServer">Подключиться к серверу</button>
-      </details>
 
-      <p id="joinError" class="error"></p>
-      <p id="version" class="muted small version"></p>
+        <p id="joinError" class="error" role="alert"></p>
+
+        <details class="advanced">
+          <summary>Advanced</summary>
+          <label class="field"><span>TURN server <em>— only if a direct connection fails</em></span>
+            <input id="turnUrl" placeholder="turn:example.com:3478" />
+          </label>
+          <div class="row">
+            <label class="field"><span>TURN username</span><input id="turnUser" autocomplete="off" /></label>
+            <label class="field"><span>TURN password</span><input id="turnPass" type="password" autocomplete="off" /></label>
+          </div>
+          <label class="field"><span>Preferred video codec</span>
+            <select id="codec">
+              <option value="auto">Automatic (VP8)</option>
+              <option value="video/H264">H.264 (hardware on macOS)</option>
+              <option value="video/VP9">VP9</option>
+              <option value="video/AV1">AV1</option>
+            </select>
+          </label>
+          <label class="check">
+            <input id="screenAec" type="checkbox" checked />
+            <span>Remove the call from my shared sound, so friends don't hear themselves</span>
+          </label>
+          <div class="subhead">Your own server</div>
+          <label class="field"><span>Server address</span>
+            <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
+          </label>
+          <div class="row">
+            <label class="field"><span>Room</span><input id="room" placeholder="our-room" /></label>
+            <label class="field"><span>Password</span><input id="password" type="password" autocomplete="off" /></label>
+          </div>
+          <button id="btnJoinServer" class="btn">Connect to server</button>
+        </details>
+      </div>
+      <p id="version" class="version"></p>
     </div>
   </section>
 
   <!-- ===== Call screen ===== -->
   <section id="call" class="screen hidden">
     <header class="topbar">
-      <span id="status" class="status">Подключение…</span>
-      <span id="remoteFlags" class="muted"></span>
+      <img src="logo.png" class="mini-logo" alt="" width="28" height="28" />
+      <span id="status" class="status">Connecting…</span>
+      <span id="remoteFlags" class="flags"></span>
       <span class="spacer"></span>
       <span id="invite" class="invite hidden">
-        <span id="inviteInfo" class="muted"></span>
-        <button id="btnCopyInvite" class="primary">Скопировать код</button>
+        <span id="inviteInfo" class="invite-info"></span>
+        <button id="btnCopyInvite" class="btn small primary"><span class="ico" data-icon="copy"></span><span class="lbl">Copy invite</span></button>
       </span>
     </header>
 
     <main id="stage">
       <div id="placeholder" class="placeholder">
-        <div class="avatar">…</div>
-        <div id="placeholderText">Ждём собеседников…</div>
+        <div class="pulse"><img src="logo.png" alt="" width="88" height="88" /></div>
+        <div id="placeholderText">Waiting for friends…</div>
       </div>
       <div id="stageGrid" class="stage-grid hidden"></div>
       <div id="stageScreen" class="stage-screen hidden"></div>
       <pre id="stats" class="stats hidden"></pre>
-      <button id="btnFull" class="fullbtn overlay hidden" title="На весь экран (F)">На весь экран</button>
+      <button id="btnFull" class="fullbtn hidden" title="Full screen (F)"><span class="ico" data-icon="expand"></span><span class="lbl">Full screen</span></button>
       <div id="toasts" class="toasts"></div>
     </main>
 
     <aside id="tiles">
-      <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span>Вы</span></div>
-      <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span>Ваш экран</span></div>
+      <div class="tile mirror" id="tileLocalCam"><video id="localCam" autoplay playsinline muted></video><span class="chip">You</span></div>
+      <div class="tile" id="tileLocalScreen"><video id="localScreen" autoplay playsinline muted></video><span class="chip">Your screen</span></div>
     </aside>
 
     <aside id="chat" class="chat hidden">
       <div class="chat-head">
-        <strong>Чат</strong>
+        <strong>Chat</strong>
         <span class="spacer"></span>
-        <button id="btnChatClear" class="ghost small-btn" title="Удалить историю на этом компьютере">Очистить</button>
-        <button id="btnChatClose" class="ghost small-btn" title="Закрыть (C)">✕</button>
+        <button id="btnChatClear" class="icon-btn" title="Delete chat history on this computer"><span class="ico" data-icon="trash"></span></button>
+        <button id="btnChatClose" class="icon-btn" title="Close (C)"><span class="ico" data-icon="close"></span></button>
       </div>
       <div id="chatList" class="chat-list">
-        <div id="chatEmpty" class="muted chat-empty">Сообщений пока нет</div>
+        <div id="chatEmpty" class="chat-empty">No messages yet.<br />Say hi 👋</div>
       </div>
       <div class="chat-input">
         <textarea id="chatInput" rows="1" maxlength="4000" disabled></textarea>
-        <button id="btnChatSend" class="primary" title="Отправить (Enter)">➤</button>
+        <button id="btnChatSend" class="send-btn" title="Send (Enter)"><span class="ico" data-icon="send"></span></button>
       </div>
     </aside>
 
     <div id="audioSinks" hidden></div>
 
-    <footer class="controls">
-      <button id="btnMic" class="toggle on" title="Микрофон (M)">Микрофон</button>
-      <button id="btnCam" class="toggle" title="Камера (V)">Камера</button>
-      <div class="share-group">
-        <select id="quality" title="Качество трансляции">
-          <option value="720p30">720p · 30 fps</option>
-          <option value="720p60">720p · 60 fps</option>
-          <option value="1080p30">1080p · 30 fps</option>
-          <option value="1080p60" selected>1080p · 60 fps</option>
-        </select>
-        <label class="check" title="Передавать звук компьютера вместе с экраном">
-          <input id="shareAudio" type="checkbox" checked /> со звуком
-        </label>
-        <button id="btnShare" class="toggle" title="Показать экран или окно (S)">Показать экран</button>
+    <footer class="dock-wrap">
+      <div class="dock">
+        <button id="btnMic" class="dock-btn" title="Mute (M)"><span class="ico" data-icon="mic"></span></button>
+        <button id="btnCam" class="dock-btn" title="Camera (V)"><span class="ico" data-icon="camOff"></span></button>
+        <div class="split">
+          <button id="btnShare" class="dock-btn wide" title="Share your screen (S)"><span class="ico" data-icon="screen"></span><span class="lbl" id="shareLabel">Share</span></button>
+          <button id="btnShareMenu" class="dock-btn caret" title="Sharing options"><span class="ico" data-icon="chevronUp"></span></button>
+        </div>
+        <button id="btnSound" class="dock-btn" title="Volume"><span class="ico" data-icon="volume"></span></button>
+        <button id="btnChat" class="dock-btn" title="Chat (C)"><span class="ico" data-icon="chat"></span><span id="chatBadge" class="badge hidden">0</span></button>
+        <button id="btnStats" class="dock-btn" title="Connection details (I)"><span class="ico" data-icon="stats"></span></button>
+        <span class="dock-sep"></span>
+        <button id="btnLeave" class="dock-btn leave" title="Leave"><span class="ico" data-icon="leave"></span></button>
       </div>
-      <label class="volume" title="Громкость голосов">🎙
-        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" />
-      </label>
-      <label id="screenVolumeWrap" class="volume hidden" title="Громкость звука трансляции">🖥
-        <input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" />
-      </label>
-      <button id="btnChat" class="toggle" title="Чат (C)">Чат <span id="chatBadge" class="badge hidden">0</span></button>
-      <button id="btnStats" class="ghost" title="Статистика (I)">Статистика</button>
-      <button id="btnLeave" class="danger">Выйти</button>
+
+      <div id="shareMenu" class="popover hidden">
+        <div class="pop-title">Sharing quality</div>
+        <div class="seg" id="qualitySeg">
+          <button data-q="720p30">720p<small>30 fps</small></button>
+          <button data-q="720p60">720p<small>60 fps</small></button>
+          <button data-q="1080p30">1080p<small>30 fps</small></button>
+          <button data-q="1080p60">1080p<small>60 fps</small></button>
+        </div>
+        <select id="quality" hidden>
+          <option value="720p30">720p30</option>
+          <option value="720p60">720p60</option>
+          <option value="1080p30">1080p30</option>
+          <option value="1080p60" selected>1080p60</option>
+        </select>
+        <label class="switch-row">
+          <span>Share computer sound<small>Games, videos, music</small></span>
+          <input id="shareAudio" type="checkbox" class="switch" checked />
+        </label>
+      </div>
+
+      <div id="soundMenu" class="popover hidden">
+        <div class="pop-title">Volume</div>
+        <label class="slider-row"><span>Voices</span><input id="volume" type="range" min="0" max="1" step="0.05" value="1" /></label>
+        <label class="slider-row" id="screenVolumeWrap"><span>Shared screen</span><input id="screenVolume" type="range" min="0" max="1" step="0.05" value="1" /></label>
+      </div>
     </footer>
   </section>
 
@@ -144,17 +166,41 @@
   <div id="picker" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>Что показать?</h2>
-        <div class="tabs">
-          <button data-kind="screen" class="tab active">Экраны</button>
-          <button data-kind="window" class="tab">Окна</button>
+        <h2>What do you want to share?</h2>
+        <div class="seg tabs">
+          <button data-kind="screen" class="tab active">Screens</button>
+          <button data-kind="window" class="tab">Windows</button>
         </div>
-        <button id="pickerClose" class="ghost">Отмена</button>
+        <span class="spacer"></span>
+        <button id="pickerClose" class="btn ghost">Cancel</button>
       </div>
       <div id="pickerGrid" class="grid"></div>
     </div>
   </div>
 
+  <!-- ===== macOS screen permission help ===== -->
+  <div id="permHelp" class="modal hidden">
+    <div class="modal-card narrow">
+      <div class="modal-head"><h2>Allow screen recording</h2></div>
+      <div class="modal-body">
+        <p>macOS hasn't given DuoCall permission to record the screen yet.</p>
+        <ol>
+          <li>Open <b>System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording</b>.</li>
+          <li><b>If DuoCall is already in the list and switched on</b>, macOS remembers an older copy of the app.
+            Select it, remove it with <b>–</b>, then add it again with <b>+</b> (or just try sharing again).</li>
+          <li>Switch DuoCall on, then restart DuoCall.</li>
+        </ol>
+      </div>
+      <div class="modal-foot">
+        <button id="permCancel" class="btn ghost">Not now</button>
+        <span class="spacer"></span>
+        <button id="permOpen" class="btn">Open System Settings</button>
+        <button id="permRelaunch" class="btn primary">Restart DuoCall</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="echo.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -90,15 +90,24 @@ If it shows `cpu`, the encoder can't keep up: try 1080p30, or the H.264 codec on
 
 ## Screen sound
 
-The "со звуком" checkbox next to "Показать экран" (on by default) sends your computer's sound together with the picture:
-games, video, music. It goes in stereo at ~160 kbit/s, and the viewer has a separate volume slider for it (🖥).
+The **Share computer sound** switch (in the menu next to the Share button, on by default) sends your computer's sound
+along with the picture: games, video, music. It goes out in stereo at ~160 kbit/s, and viewers get a separate
+volume slider for it (the speaker button).
 
-- **macOS 14.2+:** on the first share, macOS asks for "System Audio Recording" permission. On older macOS the screen is shown without sound.
-- **Linux:** works with PulseAudio and PipeWire (Mint, Ubuntu, Fedora…) with no setup.
+- **macOS 14.2+:** on the first share with sound, macOS asks for "System Audio Recording" permission. Older macOS shares without sound.
+- **Linux:** works with PulseAudio and PipeWire, no setup needed.
 
-The system sound also contains the call itself (the other person's voice). To stop them hearing themselves, the app subtracts the call
-from the stream (echo cancellation). Side effect: while the other person is talking, the shared sound gets slightly quieter. If you're
-showing music and wearing headphones, this can be turned off under "Дополнительно" on the start screen.
+**How the call gets cut out of the shared sound.** System sound also contains the call itself (your friends' voices), so they would
+hear themselves. A browser echo canceller can't be used here: it's built for voice and strips out music and video sound
+(that was the bug in 0.3: the video's sound vanished and only bits of voice got through). Instead, DuoCall:
+1. plays friends' voices through its own audio graph, so it knows exactly what reached the speakers;
+2. finds the delay between "played" and "captured" (GCC-PHAT);
+3. builds the path model by least squares over a ~3 s window and subtracts only the call;
+4. if the system sound contains nothing but the call (you aren't playing anything), it mutes the shared sound entirely.
+
+Measured on PulseAudio: the voice in shared sound drops by about 15 dB under music and to near-silence on its own,
+while **music and video sound stay untouched** (stereo intact, level unchanged). It needs 3–4 seconds after a share starts
+to calibrate. It can be turned off under Advanced on the start screen.
 
 ## Up to 3 people
 
@@ -120,8 +129,12 @@ on your computer; the others keep theirs, and the next call may bring it back.
 
 ## Platform notes
 
-**macOS:** on the first screen share the system asks for "Screen Recording" permission
-(System Settings → Privacy & Security → Screen Recording). After granting it, **restart the app**.
+**macOS:** on the first screen share macOS asks for "Screen & System Audio Recording" permission. After granting it, **restart
+the app** (if permission is missing, the app shows a window with "Open System Settings" and "Restart DuoCall" buttons).
+Starting with 0.4.0 the app is signed with a permanent self-signed certificate (`client/build/signing`; the private
+key is not stored in git), so macOS **remembers permissions across updates**. Before 0.4.0 every build was signed ad-hoc,
+and macOS treated it as a new app: in settings the switch looked on, but it belonged to the old copy. If that happens,
+select DuoCall in the list, remove it with "–", and grant permission again.
 
 **Linux, Wayland** (GNOME/KDE): capture goes through PipeWire, and a system picker for the screen or window opens instead of the app's own one.
 You need `pipewire` and `xdg-desktop-portal` plus the backend for your desktop (`-gnome` / `-kde` / `-wlr`).

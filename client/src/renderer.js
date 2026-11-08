@@ -29,6 +29,37 @@ const el = (tag, cls, text) => {
 };
 const isElectron = !!window.duocall;
 
+// Line icons (24×24, stroke = currentColor).
+const ICON_PATHS = {
+  mic: '<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M19 10.5v.5a7 7 0 0 1-14 0v-.5"/><path d="M12 18v3.5"/>',
+  micOff: '<path d="M15 9.3V5.5a3 3 0 0 0-5.7-1.3"/><path d="M9 9v2a3 3 0 0 0 5.1 2.1"/><path d="M17.7 15.4A7 7 0 0 1 5 11v-.5"/><path d="M19 10.5v.5c0 .5 0 1-.1 1.5"/><path d="M12 18v3.5"/><path d="M3 3l18 18"/>',
+  cam: '<rect x="2.5" y="6" width="13.5" height="12" rx="3"/><path d="M16 10.5l5.5-3v9l-5.5-3"/>',
+  camOff: '<path d="M10.5 6H13a3 3 0 0 1 3 3v2.5l5.5-4v9L16 13"/><path d="M16 16.2V15a3 3 0 0 1-3 3H5.5a3 3 0 0 1-3-3V9a3 3 0 0 1 2.2-2.9"/><path d="M3 3l18 18"/>',
+  screen: '<rect x="2.5" y="3.5" width="19" height="13" rx="2.5"/><path d="M8.5 20.5h7M12 16.5v4"/><path d="M12 13V7.5M9.3 10.2L12 7.5l2.7 2.7"/>',
+  chevronUp: '<path d="M6 15l6-6 6 6"/>',
+  volume: '<path d="M11 5L6.5 9H3.5v6h3L11 19z"/><path d="M15.5 8.8a4.5 4.5 0 0 1 0 6.4M18.4 6a8.5 8.5 0 0 1 0 12"/>',
+  chat: '<path d="M20.5 11.5a8 8 0 0 1-11.7 7.1L4 19.8l1.2-4.4a8 8 0 1 1 15.3-3.9z"/>',
+  stats: '<path d="M3 12h3.5l2.8-7 4.4 14 2.8-7H21"/>',
+  leave: '<path d="M3.2 14.6c4.9-4.6 12.7-4.6 17.6 0l-1.9 2.6c-.3.4-.9.5-1.3.2l-2.2-1.5a1 1 0 0 1-.4-.9l.2-2.1a12.6 12.6 0 0 0-6.4 0l.2 2.1a1 1 0 0 1-.4.9l-2.2 1.5c-.4.3-1 .2-1.3-.2z"/>',
+  expand: '<path d="M14.5 3.5h6v6M9.5 20.5h-6v-6M20.5 3.5l-7 7M3.5 20.5l7-7"/>',
+  shrink: '<path d="M20.5 9.5h-6v-6M3.5 14.5h6v6M14.5 9.5l6.5-6.5M9.5 14.5L3 21"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2.5"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/>',
+  send: '<path d="M21 3L10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5z"/>',
+  close: '<path d="M18 6L6 18M6 6l12 12"/>',
+  trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+};
+function iconSvg(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ''}</svg>`;
+}
+function setIcon(target, name) {
+  const holder = target.classList.contains('ico') ? target : target.querySelector('.ico');
+  if (holder && holder.dataset.icon !== name) {
+    holder.dataset.icon = name;
+    holder.innerHTML = iconSvg(name);
+  }
+}
+document.querySelectorAll('.ico[data-icon]').forEach((e) => { e.innerHTML = iconSvg(e.dataset.icon); });
+
 const st = {
   ws: null,
   myId: null,
@@ -37,7 +68,9 @@ const st = {
   focus: null,           // id of the peer whose screen is on the stage
   settings: null,
   clientId: null,        // stable per installation, marks "my" chat messages
-  local: { mic: null, cam: null, screen: null },
+  local: { mic: null, cam: null, screen: null, screenAudio: null },
+  echo: null,            // EchoRemoverGraph while sharing with sound
+  echoStat: null,
   micOn: true,
   chat: [],              // persistent log, sorted by time
   chatIds: new Set(),
@@ -110,7 +143,7 @@ class Peer {
   }
 
   get connected() { return this.pc?.connectionState === 'connected'; }
-  get name() { return this.remote.name || 'Собеседник'; }
+  get name() { return this.remote.name || 'Friend'; }
 
   buildDom() {
     // Participant card: camera or avatar + name. Lives in the stage grid or in the side tiles.
@@ -119,7 +152,7 @@ class Peer {
     cam.autoplay = true; cam.playsInline = true; cam.muted = true;
     const avatar = el('div', 'avatar', '?');
     const label = el('div', 'plabel');
-    const nameEl = el('span', 'pname', 'Подключается…');
+    const nameEl = el('span', 'pname', 'Connecting…');
     const flags = el('span', 'pflags');
     label.append(nameEl, flags);
     card.append(cam, avatar, label);
@@ -128,9 +161,9 @@ class Peer {
     const screen = el('video', 'screen');
     screen.autoplay = true; screen.playsInline = true; screen.muted = true;
     const screenTile = el('div', 'tile screen-tile');
-    const screenLabel = el('span', null, 'Экран');
+    const screenLabel = el('span', 'chip', 'Screen');
     screenTile.append(screenLabel);
-    screenTile.title = 'Показать крупно';
+    screenTile.title = 'Show this screen large';
     screenTile.onclick = () => { st.focus = this.id; updateLayout(); };
 
     const voice = el('audio'); voice.autoplay = true;
@@ -167,6 +200,7 @@ function createPeer(id, offerer) {
     else if (slot === SLOT.CAM) p.dom.cam.srcObject = stream;
     else if (slot === SLOT.SCREEN) p.dom.screen.srcObject = stream;
     else if (slot === SLOT.SCREEN_AUDIO) p.dom.screenAudio.srcObject = stream;
+    refreshEchoRefs();
   };
   pc.onconnectionstatechange = () => {
     if (st.peers.get(id) !== p) return;
@@ -193,6 +227,7 @@ function removePeer(id) {
   if (!p) return;
   p.destroy();
   st.peers.delete(id);
+  refreshEchoRefs();
   if (st.focus === id) st.focus = null;
   updateLayout();
 }
@@ -209,7 +244,7 @@ function attachLocalTracks(p) {
   const mic = st.local.mic?.getAudioTracks()[0];
   const cam = st.local.cam?.getVideoTracks()[0];
   const scr = st.local.screen?.getVideoTracks()[0];
-  const scrAudio = st.local.screen?.getAudioTracks()[0];
+  const scrAudio = st.local.screenAudio;
   t[SLOT.AUDIO]?.sender.replaceTrack(mic || null);
   t[SLOT.CAM]?.sender.replaceTrack(cam || null);
   t[SLOT.SCREEN]?.sender.replaceTrack(scr || null);
@@ -307,16 +342,20 @@ async function doApplySenderParams() {
   const q = PRESETS[$('quality').value];
   for (const p of st.peers.values()) {
     if (!p.pc?.remoteDescription) continue;
+    // Audio is tiny but must never starve: voice and screen sound get the highest priority,
+    // the screen video a medium one, the camera the lowest.
+    const mic = p.transceiver(SLOT.AUDIO);
+    if (mic) await setEncoding(mic.sender, { priority: 'high', networkPriority: 'high' });
+    const sa = p.transceiver(SLOT.SCREEN_AUDIO);
+    if (sa) await setEncoding(sa.sender, { maxBitrate: 160 * 1000, priority: 'high', networkPriority: 'high' });
     const scr = p.transceiver(SLOT.SCREEN);
     if (scr) {
       await setEncoding(scr.sender,
-        { maxBitrate: q.kbps * 1000, maxFramerate: q.fps, scaleResolutionDownBy: 1, priority: 'high', networkPriority: 'high' },
+        { maxBitrate: q.kbps * 1000, maxFramerate: q.fps, scaleResolutionDownBy: 1, priority: 'medium', networkPriority: 'medium' },
         { degradationPreference: q.fps >= 60 ? 'maintain-framerate' : 'maintain-resolution' });
     }
     const cam = p.transceiver(SLOT.CAM);
-    if (cam) await setEncoding(cam.sender, { maxBitrate: 1500 * 1000 });
-    const sa = p.transceiver(SLOT.SCREEN_AUDIO);
-    if (sa) await setEncoding(sa.sender, { maxBitrate: 160 * 1000 });
+    if (cam) await setEncoding(cam.sender, { maxBitrate: 1500 * 1000, priority: 'low', networkPriority: 'low' });
   }
 }
 
@@ -343,23 +382,24 @@ function place(node, parent, before = null) {
 
 function joinNames(names) {
   if (names.length <= 1) return names.join('');
-  return names.slice(0, -1).join(', ') + ' и ' + names[names.length - 1];
+  return names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
 }
 
 function updatePeerCard(p) {
   const d = p.dom;
   const r = p.remote;
-  d.nameEl.textContent = p.connected ? p.name : (r.name ? r.name + ' · соединяемся…' : 'Подключается…');
+  d.nameEl.textContent = p.connected ? p.name : (r.name ? r.name + ' · connecting…' : 'Connecting…');
   d.flags.textContent = (p.connected && !r.mic ? ' 🔇' : '') + (r.screen ? ' 🖥' : '');
   d.avatar.textContent = r.name ? r.name.trim()[0].toUpperCase() : '?';
   const showCam = p.connected && r.cam;
   d.cam.classList.toggle('hidden', !showCam);
   d.avatar.classList.toggle('hidden', showCam);
   d.card.classList.toggle('speaking', p.connected && r.mic && p.level > 0.02);
-  d.screenLabel.textContent = `Экран: ${p.name}`;
+  d.screenLabel.textContent = `${p.name}'s screen`;
 }
 
 function updateLayout() {
+  refreshEchoRefs();
   const peers = [...st.peers.values()];
   const connected = peers.filter((p) => p.connected);
   const sharers = connected.filter((p) => p.remote.screen);
@@ -398,7 +438,7 @@ function updateLayout() {
   grid.classList.toggle('hidden', !!focus || !peers.length);
   grid.dataset.count = String(peers.length);
   $('placeholder').classList.toggle('hidden', peers.length > 0);
-  $('placeholderText').textContent = st.ws ? 'Ждём собеседников…' : 'Подключение…';
+  $('placeholderText').textContent = st.ws ? 'Waiting for friends…' : 'Connecting…';
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
   $('tileLocalScreen').classList.toggle('active', !!st.local.screen);
@@ -406,26 +446,33 @@ function updateLayout() {
 
   // status line
   if (st.ws) {
-    const count = `(${1 + peers.length}/${st.maxPeers})`;
-    if (connected.length) setStatus(`В звонке с ${joinNames(connected.map((p) => p.name))} ${count}`, 'ok');
-    else if (peers.length) setStatus(`Соединяемся… ${count}`, 'warn');
-    else setStatus(`В комнате. Ждём собеседников… ${count}`, 'warn');
+    const count = `${1 + peers.length}/${st.maxPeers}`;
+    if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · ${count}`, 'ok');
+    else if (peers.length) setStatus(`Connecting… · ${count}`, 'warn');
+    else setStatus(`Waiting for friends · ${count}`, 'warn');
   }
-  const flags = sharers.map((p) => `🖥 ${p.name} показывает экран${p.remote.screenAudio ? ' со звуком' : ''}`);
-  if (sharers.length > 1) flags.push('нажмите на экран сбоку, чтобы переключиться');
+  const flags = sharers.map((p) => `${p.name} is sharing${p.remote.screenAudio ? ' with sound' : ''}`);
+  if (sharers.length > 1) flags.push('click a screen on the side to switch');
   $('remoteFlags').textContent = flags.join(' · ');
 
-  $('btnMic').classList.toggle('on', st.micOn && !!st.local.mic);
-  $('btnMic').textContent = !st.local.mic ? 'Нет микрофона' : st.micOn ? 'Микрофон' : 'Микрофон выкл';
-  $('btnCam').classList.toggle('on', !!st.local.cam);
+  const mic = $('btnMic');
+  mic.disabled = !st.local.mic;
+  mic.classList.toggle('off', !!st.local.mic && !st.micOn);
+  setIcon(mic, st.local.mic && st.micOn ? 'mic' : 'micOff');
+  mic.title = !st.local.mic ? 'No microphone found' : st.micOn ? 'Mute (M)' : 'Unmute (M)';
+  const cam = $('btnCam');
+  cam.classList.toggle('on', !!st.local.cam);
+  setIcon(cam, st.local.cam ? 'cam' : 'camOff');
+  cam.title = st.local.cam ? 'Turn camera off (V)' : 'Turn camera on (V)';
   $('btnShare').classList.toggle('live', !!st.local.screen);
-  $('btnShare').textContent = st.local.screen ? 'Остановить показ' : 'Показать экран';
+  $('shareLabel').textContent = st.local.screen ? 'Stop' : 'Share';
+  $('btnShare').title = st.local.screen ? 'Stop sharing (S)' : 'Share your screen (S)';
   $('btnFull').classList.toggle('hidden', !(focus || connected.some((p) => p.remote.cam)));
   $('screenVolumeWrap').classList.toggle('hidden', !sharers.some((p) => p.remote.screenAudio));
 
   const canChat = peers.some((p) => p.dc?.readyState === 'open');
   $('chatInput').disabled = !canChat;
-  $('chatInput').placeholder = canChat ? 'Сообщение… (Enter — отправить)' : 'Писать можно, когда в комнате есть кто-то ещё';
+  $('chatInput').placeholder = canChat ? 'Message… (Enter to send)' : 'You can chat once a friend joins';
   $('chatBadge').textContent = st.unread > 99 ? '99+' : String(st.unread);
   $('chatBadge').classList.toggle('hidden', !st.unread);
 }
@@ -455,13 +502,13 @@ function connectSignaling(urls, room, password) {
     const fail = () => {
       if (++failed >= urls.length && !winner) {
         clearTimeout(timer);
-        reject(new Error('Не удалось достучаться до комнаты. Создатель комнаты ещё в ней?'));
+        reject(new Error("Couldn't reach the room. Is the person who started it still in it?"));
       }
     };
     const timer = setTimeout(() => {
       if (winner) return;
       sockets.forEach((w) => w.close());
-      reject(new Error('Не удалось достучаться до комнаты (таймаут). Если вы в разных сетях — см. подсказку у создателя комнаты.'));
+      reject(new Error("Couldn't reach the room (timed out). If you're on different networks, see the hint next to the host's invite button."));
     }, 9000);
 
     for (const url of urls) {
@@ -484,7 +531,7 @@ function connectSignaling(urls, room, password) {
         resolve();
       };
     }
-    if (!urls.length) reject(new Error('Нет адресов для подключения'));
+    if (!urls.length) reject(new Error('No addresses to connect to'));
   });
 }
 
@@ -496,8 +543,8 @@ function useSocket(ws) {
     st.ws = null;
     closeAllPeers();
     updateLayout();
-    setStatus(st.hosting ? 'Сервер комнаты остановлен'
-      : 'Комната закрыта — создатель вышел или пропала связь', 'bad');
+    setStatus(st.hosting ? 'Room server stopped'
+      : 'Room closed — the host left or the connection dropped', 'bad');
   };
   ws.onmessage = (e) => {
     let msg;
@@ -513,7 +560,7 @@ async function onSignal(msg) {
     case 'joined':
       if (!Array.isArray(msg.peers)) {
         await leave();
-        return joinError('У создателя комнаты старая версия DuoCall — обновитесь оба до одной версии');
+        return joinError('The host has an older DuoCall — update to the same version');
       }
       st.myId = msg.id;
       st.maxPeers = msg.max || 3;
@@ -560,10 +607,10 @@ async function onSignal(msg) {
 
     case 'error': {
       const text = {
-        'room-full': `В комнате уже ${msg.max === 2 ? 'двое' : 'трое'} — больше не поместится`,
-        'bad-password': 'Неверный пароль сервера',
-        'no-room': 'Не указана комната',
-        'old-version': 'У создателя комнаты новая версия DuoCall — обновитесь',
+        'room-full': `The room is full (${msg.max || 3} people max)`,
+        'bad-password': 'Wrong server password',
+        'no-room': 'No room name given',
+        'old-version': 'The host has a newer DuoCall — please update',
       }[msg.error] || msg.error;
       await leave();
       joinError(text);
@@ -593,12 +640,12 @@ function encodeInvite(info) {
 
 function decodeInvite(code) {
   const m = /duo:([A-Za-z0-9_-]+)/.exec(code || '');
-  if (!m) throw new Error('Это не похоже на код приглашения (он начинается с duo:)');
+  if (!m) throw new Error("That doesn't look like an invite code (it starts with duo:)");
   let b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
   while (b64.length % 4) b64 += '=';
   let data;
-  try { data = JSON.parse(atob(b64)); } catch { throw new Error('Код повреждён — скопируйте его целиком'); }
-  if (!Array.isArray(data.a) || !data.p || !data.r) throw new Error('Код повреждён — скопируйте его целиком');
+  try { data = JSON.parse(atob(b64)); } catch { throw new Error('The code is damaged — copy the whole thing'); }
+  if (!Array.isArray(data.a) || !data.p || !data.r) throw new Error('The code is damaged — copy the whole thing');
   return { urls: data.a.map((h) => `ws://${h}:${data.p}`), room: data.r, password: data.k || '' };
 }
 
@@ -619,11 +666,11 @@ function stunPublicIp(timeoutMs = 2500) {
 
 function describeHosting(info) {
   const kinds = new Set(info.addrs.map((a) => a.kind));
-  if (info.upnp.ok) return '✓ Порт открыт на роутере — код работает через интернет.';
-  if (kinds.has('internet')) return 'Код работает через интернет (у вас белый IP).';
-  const parts = ['Код точно сработает в одной Wi-Fi сети'];
-  if (kinds.has('tailscale')) parts[0] += ' и через Tailscale';
-  return parts[0] + `. Через интернет — только если у всех Tailscale (роутер не открыл порт: ${info.upnp.reason}).`;
+  if (info.upnp.ok) return '✓ Port opened on your router — the code works over the internet.';
+  if (kinds.has('internet')) return 'The code works over the internet (you have a public IP).';
+  const parts = ['The code works on the same Wi-Fi'];
+  if (kinds.has('tailscale')) parts[0] += ' and over Tailscale';
+  return parts[0] + `. Over the internet only if everyone uses Tailscale (router didn't open the port: ${info.upnp.reason}).`;
 }
 
 // ---------------------------------------------------------------- local media
@@ -660,7 +707,7 @@ async function toggleCam() {
         audio: false,
       });
     } catch (e) {
-      alert('Камера недоступна: ' + e.message);
+      alert('Camera unavailable: ' + e.message);
       return;
     }
     $('localCam').srcObject = st.local.cam;
@@ -686,12 +733,11 @@ function tuneScreenTrack(track) {
   return track.applyConstraints(screenConstraints()).catch((e) => console.warn('applyConstraints', e));
 }
 
-// System audio for the shared screen. System loopback also contains what this app plays —
-// the other people's voices — so they would hear themselves. restrictOwnAudio is meant to fix
-// that but isn't supported on Linux; echo cancellation removes it (measured ~55 dB) and keeps
-// music in stereo, at the cost of slight ducking while someone talks.
+// System audio for the shared screen — captured raw. Browser echo cancellation is built for
+// voice and badly mangles music/video sound, so the call is removed from it by our own
+// EchoRemoverGraph (echo.js) instead.
 const SCREEN_AUDIO_CONSTRAINTS = {
-  echoCancellation: true,
+  echoCancellation: false,
   noiseSuppression: false,
   autoGainControl: false,
   channelCount: 2,
@@ -701,7 +747,6 @@ const SCREEN_AUDIO_CONSTRAINTS = {
 };
 
 async function captureScreen(sourceId, withAudio) {
-  SCREEN_AUDIO_CONSTRAINTS.echoCancellation = $('screenAec').checked;
   if (isElectron) await window.duocall.selectSource(sourceId, withAudio);
   return navigator.mediaDevices.getDisplayMedia({
     video: screenConstraints(),
@@ -726,22 +771,23 @@ async function startShare() {
       console.warn('capture with audio failed, retrying without', e);
       try {
         stream = await captureScreen(id, false);
-        toast('Звук экрана недоступен на этой системе — показываю без звука');
+        toast("Sharing computer sound isn't available on this system — sharing without sound");
       } catch (e2) { e = e2; }
     }
     if (!stream) {
-      if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') alert('Не удалось захватить экран: ' + e.message);
+      if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') alert("Couldn't capture the screen: " + e.message);
       return;
     }
   }
-  if (wantAudio && stream.getAudioTracks().length === 0) toast('Система не отдала звук экрана — показываю без звука');
+  if (wantAudio && stream.getAudioTracks().length === 0) toast("The system didn't provide computer sound — sharing without sound");
   const track = stream.getVideoTracks()[0];
   await tuneScreenTrack(track);
   track.addEventListener('ended', () => stopShare());
   st.local.screen = stream;
   $('localScreen').srcObject = stream;
+  st.local.screenAudio = await processScreenAudio(stream.getAudioTracks()[0]);
   await replaceOnAll(SLOT.SCREEN, track);
-  await replaceOnAll(SLOT.SCREEN_AUDIO, stream.getAudioTracks()[0] || null);
+  await replaceOnAll(SLOT.SCREEN_AUDIO, st.local.screenAudio);
   await applySenderParams();
   sendState();
   updateLayout();
@@ -753,15 +799,63 @@ function warnUpload() {
   const q = PRESETS[$('quality').value];
   const viewers = [...st.peers.values()].filter((p) => p.connected).length;
   if (st.local.screen && viewers > 1 && q.kbps >= 8000) {
-    toast(`Экран смотрят ${viewers} человека — нужна отдача ~${Math.round(q.kbps * viewers / 1000) + 2} Мбит/с. ` +
-      'Если у зрителей тормозит, выберите 1080p · 30 или 720p.');
+    toast(`${viewers} people are watching — you need ~${Math.round(q.kbps * viewers / 1000) + 2} Mbit/s upload. ` +
+      'If it stutters for them, pick 1080p · 30 or 720p.');
   }
+}
+
+// Raw system sound -> echo remover -> track we send. Falls back to the raw track on failure.
+async function processScreenAudio(raw) {
+  closeEcho();
+  if (!raw) return null;
+  try {
+    st.echo = await EchoRemoverGraph.create(raw, {
+      enabled: $('screenAec').checked,
+      onStat: (s) => { st.echoStat = s; },
+    });
+    refreshEchoRefs();
+    return st.echo.track;
+  } catch (e) {
+    console.warn('echo remover unavailable, sending raw system sound', e);
+    st.echo = null;
+    return raw;
+  }
+}
+
+function closeEcho() {
+  st.echo?.close();
+  st.echo = null;
+  st.echoStat = null;
+  setElementsMuted(false);
+}
+
+// While the echo remover plays the call through its own graph, the <audio> elements stay
+// attached (Chromium only feeds remote WebRTC audio to Web Audio that way) but muted.
+function setElementsMuted(muted) {
+  for (const p of st.peers.values()) {
+    p.dom.voice.muted = muted;
+    p.dom.screenAudio.muted = muted;
+  }
+}
+
+// Tell the echo remover what we are playing right now (voices + other people's screen sound).
+function refreshEchoRefs() {
+  if (!st.echo) return;
+  setElementsMuted(true);
+  const list = [];
+  for (const p of st.peers.values()) {
+    list.push({ key: 'v' + p.id, stream: p.dom.voice.srcObject, volume: p.dom.voice.volume });
+    list.push({ key: 's' + p.id, stream: p.dom.screenAudio.srcObject, volume: p.dom.screenAudio.volume });
+  }
+  st.echo.setRefs(list);
 }
 
 async function stopShare() {
   if (!st.local.screen) return;
   st.local.screen.getTracks().forEach((t) => t.stop());
   st.local.screen = null;
+  st.local.screenAudio = null;
+  closeEcho();
   $('localScreen').srcObject = null;
   await replaceOnAll(SLOT.SCREEN, null);
   await replaceOnAll(SLOT.SCREEN_AUDIO, null);
@@ -776,19 +870,33 @@ async function onQualityChange() {
 }
 
 // ---------------------------------------------------------------- source picker (Electron)
+// macOS: explain how to grant (or re-grant) screen recording permission.
+function showPermissionHelp() {
+  const modal = $('permHelp');
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  $('permCancel').onclick = close;
+  $('permOpen').onclick = () => window.duocall.openScreenSettings();
+  $('permRelaunch').onclick = () => window.duocall.relaunch();
+}
+
 function pickSource() {
   return new Promise(async (resolve) => {
+    const mac = window.duocall.platform === 'darwin';
+    if (mac) {
+      const access = await window.duocall.screenAccess().catch(() => 'unknown');
+      // 'not-determined': asking for sources makes macOS show its own prompt — let it.
+      if (access === 'denied' || access === 'restricted') { showPermissionHelp(); return resolve(null); }
+    }
     let sources;
     try {
       sources = await window.duocall.getSources();
     } catch (e) {
-      alert('Не удалось получить список экранов: ' + e.message +
-        (window.duocall.platform === 'darwin' ? '\n\nРазрешите запись экрана: Системные настройки → Конфиденциальность → Запись экрана.' : ''));
+      if (mac) showPermissionHelp(); else alert("Couldn't list screens: " + e.message);
       return resolve(null);
     }
     if (!sources.length) {
-      alert('Система не дала ни одного экрана для показа.' +
-        (window.duocall.platform === 'darwin' ? '\n\nРазрешите запись экрана: Системные настройки → Конфиденциальность → Запись экрана, затем перезапустите DuoCall.' : ''));
+      if (mac) showPermissionHelp(); else alert("The system didn't offer any screen to share.");
       return resolve(null);
     }
     // Wayland portal already let the user choose — there is exactly one source.
@@ -907,16 +1015,9 @@ function setupChatChannel(p) {
       if (missing.length) dc.send(JSON.stringify({ type: 'chat-sync', msgs: missing }));
     } else if (m.type === 'chat-sync' && Array.isArray(m.msgs)) {
       const added = mergeMessages(m.msgs.slice(0, CHAT_SYNC));
-      if (added.length) toast(`Чат: подтянуто ${added.length} ${plural(added.length, 'сообщение', 'сообщения', 'сообщений')}, которых у вас не было`);
+      if (added.length) toast(`Chat: got ${added.length} message${added.length === 1 ? '' : 's'} you missed`);
     }
   };
-}
-
-function plural(n, one, few, many) {
-  const n10 = n % 10, n100 = n % 100;
-  if (n10 === 1 && n100 !== 11) return one;
-  if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return few;
-  return many;
 }
 
 function sendChat() {
@@ -954,9 +1055,9 @@ function dayLabel(t) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const day = new Date(t); day.setHours(0, 0, 0, 0);
   const diff = Math.round((today - day) / 86400000);
-  if (diff === 0) return 'Сегодня';
-  if (diff === 1) return 'Вчера';
-  return day.toLocaleDateString('ru-RU', {
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return day.toLocaleDateString('en-US', {
     day: 'numeric', month: 'long', year: day.getFullYear() === today.getFullYear() ? undefined : 'numeric',
   });
 }
@@ -972,8 +1073,8 @@ function renderMessage(m, live) {
   }
   const mine = m.a === st.clientId;
   const box = el('div', 'msg ' + (mine ? 'me' : 'remote'));
-  const time = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  box.append(el('div', 'msg-head', (mine ? 'Вы' : (m.n || 'Без имени')) + ' · ' + time));
+  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  box.append(el('div', 'msg-head', (mine ? 'You' : (m.n || 'No name')) + ' · ' + time));
   const body = el('div', 'msg-body');
   renderText(body, m.x);
   box.append(body);
@@ -996,7 +1097,7 @@ function notifyMessage(m) {
   const chatVisible = !$('chat').classList.contains('hidden') && !document.fullscreenElement;
   if (!chatVisible) st.unread++;
   if (!chatVisible || !document.hasFocus()) beep();
-  const who = m.n || 'Собеседник';
+  const who = m.n || 'Friend';
   if (document.fullscreenElement) toast(`${who}: ${m.x}`);
   if (!document.hasFocus() && 'Notification' in window) {
     try { new Notification(who, { body: m.x.slice(0, 200), silent: true }); } catch {}
@@ -1006,7 +1107,7 @@ function notifyMessage(m) {
 
 function clearChat() {
   if (!st.chat.length) return;
-  if (!confirm('Удалить историю чата на этом компьютере?\n\nУ остальных участников она останется и при следующем звонке может подтянуться обратно.')) return;
+  if (!confirm('Delete the chat history on this computer?\n\nOthers keep theirs, and it may sync back on your next call.')) return;
   st.chat = [];
   st.chatIds.clear();
   try { localStorage.removeItem(CHAT_KEY); } catch {}
@@ -1077,13 +1178,24 @@ function fmtRtp(r, prev, codecs, label) {
   const dt = prev ? (r.timestamp - prev.timestamp) / 1000 : 0;
   const bytes = r.bytesReceived ?? r.bytesSent ?? 0;
   const prevBytes = prev ? (prev.bytesReceived ?? prev.bytesSent ?? 0) : 0;
-  if (r.kind === 'audio') return `${label}: ${dt > 0 ? Math.round((bytes - prevBytes) * 8 / dt / 1000) : '…'} кбит/с`;
+  if (r.kind === 'audio') {
+    let s = `${label}: ${dt > 0 ? Math.round((bytes - prevBytes) * 8 / dt / 1000) : '…'} kbit/s`;
+    if (r.packetsReceived != null && prev) {
+      const got = r.packetsReceived - prev.packetsReceived;
+      const lost = (r.packetsLost ?? 0) - (prev.packetsLost ?? 0);
+      if (got + lost > 0) s += ` · lost ${((100 * lost) / (got + lost)).toFixed(1)}%`;
+      const samples = r.totalSamplesReceived - prev.totalSamplesReceived;
+      const concealed = (r.concealedSamples ?? 0) - (prev.concealedSamples ?? 0);
+      if (samples > 0) s += ` · concealed ${Math.round((100 * concealed) / samples)}%`;
+    }
+    return s;
+  }
   const mbps = dt > 0 ? ((bytes - prevBytes) * 8 / dt / 1e6).toFixed(1) : '…';
   const res = r.frameWidth ? `${r.frameWidth}×${r.frameHeight}` : '—';
   const fps = r.framesPerSecond != null ? Math.round(r.framesPerSecond) : '—';
   const codec = codecs.get(r.codecId)?.replace('video/', '') || '';
-  let s = `${label}: ${res} @ ${fps} fps · ${mbps} Мбит/с ${codec}`;
-  if (r.qualityLimitationReason && r.qualityLimitationReason !== 'none') s += ` · ограничение: ${r.qualityLimitationReason}`;
+  let s = `${label}: ${res} @ ${fps} fps · ${mbps} Mbit/s ${codec}`;
+  if (r.qualityLimitationReason && r.qualityLimitationReason !== 'none') s += ` · limited by ${r.qualityLimitationReason}`;
   if (r.encoderImplementation) s += ` · ${r.encoderImplementation}`;
   if (r.decoderImplementation) s += ` · ${r.decoderImplementation}`;
   return s;
@@ -1108,18 +1220,19 @@ async function peerStats(p) {
   const scr = p.transceiver(SLOT.SCREEN);
   const cam = p.transceiver(SLOT.CAM);
   const sa = p.transceiver(SLOT.SCREEN_AUDIO);
-  if (p.remote.screen) lines.push(fmtRtp(...(await pick(scr.receiver, 'inbound-rtp', 'in-scr')), codecs, '  экран ←'));
-  if (p.remote.screenAudio) lines.push(fmtRtp(...(await pick(sa.receiver, 'inbound-rtp', 'in-sa')), codecs, '  звук экрана ←'));
-  if (p.remote.cam) lines.push(fmtRtp(...(await pick(cam.receiver, 'inbound-rtp', 'in-cam')), codecs, '  камера ←'));
-  if (st.local.screen) lines.push(fmtRtp(...(await pick(scr.sender, 'outbound-rtp', 'out-scr')), codecs, '  ваш экран →'));
+  if (p.remote.screen) lines.push(fmtRtp(...(await pick(scr.receiver, 'inbound-rtp', 'in-scr')), codecs, '  screen ←'));
+  if (p.remote.screenAudio) lines.push(fmtRtp(...(await pick(sa.receiver, 'inbound-rtp', 'in-sa')), codecs, '  screen sound ←'));
+  lines.push(fmtRtp(...(await pick(p.transceiver(SLOT.AUDIO).receiver, 'inbound-rtp', 'in-voice')), codecs, '  voice ←'));
+  if (p.remote.cam) lines.push(fmtRtp(...(await pick(cam.receiver, 'inbound-rtp', 'in-cam')), codecs, '  camera ←'));
+  if (st.local.screen) lines.push(fmtRtp(...(await pick(scr.sender, 'outbound-rtp', 'out-scr')), codecs, '  your screen →'));
   let head = p.name;
   if (pair) {
     const local = all.get(pair.localCandidateId);
     const remote = all.get(pair.remoteCandidateId);
     const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
-    const rtt = pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) + ' мс' : '—';
-    const bwe = pair.availableOutgoingBitrate ? (pair.availableOutgoingBitrate / 1e6).toFixed(1) + ' Мбит/с' : '—';
-    head += ` — пинг ${rtt} · ${relay ? 'через TURN' : 'напрямую'} · отдача до ${bwe}`;
+    const rtt = pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) + ' ms' : '—';
+    const bwe = pair.availableOutgoingBitrate ? (pair.availableOutgoingBitrate / 1e6).toFixed(1) + ' Mbit/s' : '—';
+    head += ` — ping ${rtt} · ${relay ? 'via TURN' : 'direct'} · upload up to ${bwe}`;
   }
   return [head, ...lines];
 }
@@ -1131,7 +1244,12 @@ async function updateStats() {
   for (const p of st.peers.values()) {
     if (p.pc && p.connected) lines.push(...(await peerStats(p)));
   }
-  box.textContent = lines.join('\n') || 'Пока никого нет';
+  if (st.echo && st.echoStat) {
+    const e = st.echoStat;
+    lines.push(e.delayMs == null ? 'Call in your shared sound: not detected yet'
+      : `Call removed from your shared sound (delay ${e.delayMs} ms${e.gated ? ', muted — nothing else playing' : ''})`);
+  }
+  box.textContent = lines.join('\n') || 'Nobody here yet';
 }
 
 // ---------------------------------------------------------------- join / leave
@@ -1142,7 +1260,7 @@ function joinError(text) {
 function requireName() {
   const name = $('username').value.trim();
   if (!name) {
-    joinError('Введите своё имя');
+    joinError('Enter your name first');
     $('username').focus();
     return false;
   }
@@ -1156,7 +1274,7 @@ async function enterCall({ urls, room, password }) {
   st.micOn = true;
   showScreen('call');
   $('invite').classList.toggle('hidden', !st.hosting);
-  setStatus('Подключение…', 'warn');
+  setStatus('Connecting…', 'warn');
   renderChat();
   await startMic();
   updateLayout();
@@ -1176,7 +1294,7 @@ async function hostRoom() {
   if (!requireName()) return;
   const btn = $('btnHost');
   btn.disabled = true;
-  btn.textContent = 'Запускаем комнату…';
+  btn.textContent = 'Starting…';
   joinError('');
   try {
     const [info, publicIp] = await Promise.all([window.duocall.hostStart(), stunPublicIp()]);
@@ -1188,10 +1306,10 @@ async function hostRoom() {
     await enterCall({ urls: [`ws://127.0.0.1:${info.port}`], room: info.room, password: info.password });
   } catch (e) {
     st.hosting = null;
-    joinError('Не удалось создать комнату: ' + e.message);
+    joinError("Couldn't start a room: " + e.message);
   } finally {
     btn.disabled = false;
-    btn.textContent = 'Создать комнату';
+    btn.textContent = 'Start a room';
   }
 }
 
@@ -1199,10 +1317,10 @@ async function copyInvite() {
   if (!st.invite) return;
   if (window.duocall) await window.duocall.copy(st.invite);
   else await navigator.clipboard.writeText(st.invite).catch(() => {});
-  const b = $('btnCopyInvite');
-  b.textContent = 'Код скопирован ✓';
+  const b = $('btnCopyInvite').querySelector('.lbl');
+  b.textContent = 'Copied ✓';
   clearTimeout(copyInvite.t);
-  copyInvite.t = setTimeout(() => (b.textContent = 'Скопировать код'), 2500);
+  copyInvite.t = setTimeout(() => (b.textContent = 'Copy invite'), 2500);
 }
 
 function joinByCode() {
@@ -1217,7 +1335,7 @@ function joinByServer() {
   if (!requireName()) return;
   const url = $('serverUrl').value.trim();
   const room = $('room').value.trim();
-  if (!url || !room) return joinError('Укажите адрес сервера и комнату');
+  if (!url || !room) return joinError('Enter the server address and a room name');
   st.hosting = null;
   enterCall({ urls: [normalizeWsUrl(url)], room, password: $('password').value });
 }
@@ -1232,6 +1350,8 @@ async function leave() {
     st.local[k]?.getTracks().forEach((t) => t.stop());
     st.local[k] = null;
   }
+  st.local.screenAudio = null;
+  closeEcho();
   $('localCam').srcObject = null;
   $('localScreen').srcObject = null;
   clearInterval(st.statsTimer);
@@ -1256,10 +1376,10 @@ $('btnShare').onclick = () => (st.local.screen ? stopShare() : startShare());
 $('quality').onchange = onQualityChange;
 $('btnLeave').onclick = leave;
 $('btnStats').onclick = () => { $('stats').classList.toggle('hidden'); updateStats(); };
-$('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.volume = Number(e.target.value); };
-$('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); };
+$('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.volume = Number(e.target.value); refreshEchoRefs(); };
+$('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
 $('shareAudio').onchange = saveSettings;
-$('screenAec').onchange = saveSettings;
+$('screenAec').onchange = () => { saveSettings(); st.echo?.setEnabled($('screenAec').checked); };
 $('btnChat').onclick = () => toggleChat();
 $('btnChatClose').onclick = () => toggleChat(false);
 $('btnChatClear').onclick = clearChat;
@@ -1273,25 +1393,51 @@ $('stage').addEventListener('dblclick', (e) => { if (e.target.tagName === 'VIDEO
 $('stage').addEventListener('mousemove', stageActivity);
 document.addEventListener('fullscreenchange', () => {
   const fs = !!document.fullscreenElement;
-  $('btnFull').textContent = fs ? 'Свернуть (Esc)' : 'На весь экран';
+  $('btnFull').querySelector('.lbl').textContent = fs ? 'Exit (Esc)' : 'Full screen';
+  setIcon($('btnFull'), fs ? 'shrink' : 'expand');
   if (fs) stageActivity(); else $('stage').classList.remove('idle');
   if (!fs && !$('chat').classList.contains('hidden')) st.unread = 0; // messages were shown as toasts
   updateLayout();
 });
+// Shortcuts use physical keys, so they work with any keyboard layout.
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closePopovers();
   if ($('call').classList.contains('hidden') || e.target.matches('input, select, textarea')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const k = e.key.toLowerCase();
-  if (k === 'm' || k === 'ь') toggleMic();
-  else if (k === 'v' || k === 'м') toggleCam();
-  else if (k === 's' || k === 'ы') $('btnShare').click();
-  else if (k === 'i' || k === 'ш') $('btnStats').click();
-  else if (k === 'f' || k === 'а') toggleFullscreen();
-  else if (k === 'c' || k === 'с') { e.preventDefault(); toggleChat(); }
+  const actions = {
+    KeyM: toggleMic,
+    KeyV: toggleCam,
+    KeyS: () => $('btnShare').click(),
+    KeyI: () => $('btnStats').click(),
+    KeyF: toggleFullscreen,
+    KeyC: () => toggleChat(),
+  };
+  if (actions[e.code]) { e.preventDefault(); actions[e.code](); }
 });
-if (window.duocall?.version) window.duocall.version().then((v) => ($('version').textContent = 'версия ' + v));
+
+// Dock popovers (sharing options, volume).
+function closePopovers(except) {
+  for (const id of ['shareMenu', 'soundMenu']) if (id !== except) $(id).classList.add('hidden');
+}
+function togglePopover(id) {
+  closePopovers(id);
+  $(id).classList.toggle('hidden');
+}
+$('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu'); };
+$('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu'); };
+for (const id of ['shareMenu', 'soundMenu']) $(id).addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => closePopovers());
+
+function syncQualitySeg() {
+  for (const b of $('qualitySeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.q === $('quality').value);
+}
+for (const b of $('qualitySeg').querySelectorAll('button')) {
+  b.onclick = () => { $('quality').value = b.dataset.q; syncQualitySeg(); onQualityChange(); };
+}
+if (window.duocall?.version) window.duocall.version().then((v) => ($('version').textContent = 'version ' + v));
 
 loadSettings();
+syncQualitySeg();
 loadChat().then(renderChat);
 window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); writeChat(); } });
 window.__duocall = st; // for debugging from devtools

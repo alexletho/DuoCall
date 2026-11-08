@@ -136,7 +136,7 @@ ipcMain.handle('host-start', async () => {
   for (let port = BASE_PORT; port < BASE_PORT + 10 && !server; port++) {
     try { server = await createSignalingServer({ port, password }); } catch (e) { lastErr = e; }
   }
-  if (!server) throw lastErr || new Error('не удалось открыть порт');
+  if (!server) throw lastErr || new Error("couldn't open a port");
   hosting = { server, mapping: null };
 
   const addrs = localAddresses();
@@ -148,7 +148,7 @@ ipcMain.handle('host-start', async () => {
       upnp.ok = true;
       if (!addrs.some((a) => a.host === m.externalIp)) addrs.push({ kind: 'internet', host: m.externalIp });
     } else {
-      upnp.reason = m.externalIp ? 'у провайдера CGNAT (серый IP)' : 'роутер не сообщил внешний IP';
+      upnp.reason = m.externalIp ? 'your ISP uses CGNAT (no public IP)' : "the router didn't report its public IP";
     }
   } catch (e) {
     upnp.reason = e.message;
@@ -188,6 +188,16 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
+
+// macOS screen recording permission: 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
+ipcMain.handle('screen-access', () =>
+  process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('screen') : 'granted');
+ipcMain.handle('open-screen-settings', () =>
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'));
+ipcMain.handle('relaunch', () => {
+  app.relaunch();
+  app.quit(); // before-quit still stops a hosted room and its router port
+});
 
 // Chat history lives in a plain file (written atomically) rather than localStorage, which
 // Chromium flushes lazily — a crash would lose the latest messages.

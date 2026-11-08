@@ -1,9 +1,9 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
-  "description": "Minimal 1:1 calls with 1080p60 screen sharing",
+  "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -19,12 +19,12 @@
     "productName": "DuoCall",
     "publish": null,
     "files": [
+      "build/icon.png",
       "main.js",
       "preload.js",
       "signaling.js",
-      "upnp.js",
       "src/**/*",
-      "build/icon.png"
+      "upnp.js"
     ],
     "directories": {
       "buildResources": "build",
@@ -44,10 +44,10 @@
       "icon": "build/icon.png",
       "category": "public.app-category.social-networking",
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "DuoCall использует микрофон для звонков.",
-        "NSCameraUsageDescription": "DuoCall использует камеру для видеозвонков.",
-        "NSLocalNetworkUsageDescription": "DuoCall подключается к собеседнику в вашей сети и открывает порт на роутере.",
-        "NSAudioCaptureUsageDescription": "DuoCall передаёт звук компьютера собеседнику, когда вы показываете экран."
+        "NSMicrophoneUsageDescription": "DuoCall uses the microphone for calls.",
+        "NSCameraUsageDescription": "DuoCall uses the camera for video calls.",
+        "NSLocalNetworkUsageDescription": "DuoCall connects to friends on your network and opens a port on your router.",
+        "NSAudioCaptureUsageDescription": "DuoCall sends your computer's sound to friends while you share your screen."
       }
     },
     "linux": {
@@ -68,7 +68,7 @@
       "icon": "build/icons",
       "category": "Network",
       "executableName": "duocall",
-      "synopsis": "Звонки и шаринг экрана на двоих",
+      "synopsis": "Calls and screen sharing for up to 3 friends",
       "maintainer": "DuoCall <duocall@localhost>"
     },
     "deb": {
