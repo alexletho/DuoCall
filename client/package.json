@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",
@@ -84,7 +84,10 @@
         "libsecret-1-0"
       ],
       "afterInstall": "build/linux-after-install.sh"
-    }
+    },
+    "electronLanguages": [
+      "en-US"
+    ]
   },
   "dependencies": {
     "ws": "^8.18.0"

@@ -68,6 +68,14 @@
             <input id="screenAec" type="checkbox" checked />
             <span>Remove the call from my shared sound, so friends don't hear themselves</span>
           </label>
+          <label class="field"><span>Received files <em>— the oldest are removed when the folder is full</em></span>
+            <select id="filesLimit">
+              <option value="500">Keep up to 500 MB</option>
+              <option value="2048" selected>Keep up to 2 GB</option>
+              <option value="10240">Keep up to 10 GB</option>
+              <option value="0">No limit</option>
+            </select>
+          </label>
           <div class="subhead">Your own server</div>
           <label class="field"><span>Server address</span>
             <input id="serverUrl" placeholder="ws://192.168.1.10:8080" />
@@ -193,6 +201,10 @@
         <label class="switch-row">
           <span>Join &amp; leave sounds<small>When friends come and go</small></span>
           <input id="callSounds" type="checkbox" class="switch" checked />
+        </label>
+        <label class="switch-row">
+          <span>Message sounds<small>When you send and get messages</small></span>
+          <input id="msgSounds" type="checkbox" class="switch" checked />
         </label>
       </div>
     </footer>

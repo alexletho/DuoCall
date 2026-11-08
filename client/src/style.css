@@ -255,9 +255,23 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .msg-av { width: 28px; height: 28px; flex: none; margin-top: 16px; border-radius: 50%; overflow: hidden; display: grid; place-items: center;
   background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 900; }
 .msg-av img { width: 100%; height: 100%; object-fit: cover; }
-.react-add { align-self: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--muted);
-  cursor: pointer; font-size: 14px; opacity: 0; transition: opacity .15s; flex: none; }
-.msg:hover .react-add, .react-add:focus { opacity: 1; }
+.msg-tools { align-self: center; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; flex: none; }
+.msg:hover .msg-tools, .msg-tools:focus-within { opacity: 1; }
+.msg.editing .msg-tools { display: none; }
+.msg-tool { width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--muted);
+  cursor: pointer; font-size: 13px; display: grid; place-items: center; padding: 0; }
+.msg-tool:hover { color: var(--text); background: var(--surface-3); }
+.msg-body.gone { background: transparent; box-shadow: inset 0 0 0 1.5px var(--surface-3); color: var(--faint); font-style: italic; font-weight: 700; }
+.msg.me .msg-body.gone { background: transparent; color: var(--faint); }
+.msg-edited { border: 0; background: none; padding: 2px 6px 0; color: var(--faint); font-size: 11px; font-weight: 800; cursor: pointer; }
+.msg-edited:hover { color: var(--text); text-decoration: underline; }
+.msg-original { margin-top: 4px; padding: 6px 11px; border-radius: 12px; background: var(--surface-2); color: var(--muted);
+  font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-width: 100%; }
+.msg-original-label { display: block; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .6px; color: var(--faint); }
+.msg-edit { width: 240px; max-width: 100%; resize: none; border-radius: 14px; font: inherit; }
+.msg-edit-hint { font-size: 11px; color: var(--faint); font-weight: 700; margin: 3px 6px 0; }
+.chat-note { align-self: center; max-width: 92%; text-align: center; font-size: 12px; font-weight: 700; color: var(--muted);
+  padding: 6px 12px; border-radius: 12px; background: var(--surface-2); margin: 4px 0; }
 .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .reacts:empty { display: none; }
 .react-chip { border: 0; border-radius: 999px; padding: 2px 8px; background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 800;

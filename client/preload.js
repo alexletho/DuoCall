@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('duocall', {
   readAsset: (name) => ipcRenderer.invoke('read-asset', name),
   chatLoad: () => ipcRenderer.invoke('chat-load'),
   chatSave: (list) => ipcRenderer.invoke('chat-save', list),
+  chatAppend: (list) => ipcRenderer.invoke('chat-append', list),
   screenAccess: () => ipcRenderer.invoke('screen-access'),
   openScreenSettings: () => ipcRenderer.invoke('open-screen-settings'),
   relaunch: () => ipcRenderer.invoke('relaunch'),
@@ -38,4 +39,6 @@ contextBridge.exposeInMainWorld('duocall', {
   attRead: (file, offset, length) => ipcRenderer.invoke('att-read', file, offset, length),
   attOpen: (file) => ipcRenderer.invoke('att-open', file),
   attShow: (file) => ipcRenderer.invoke('att-show', file),
+  attDelete: (id) => ipcRenderer.invoke('att-delete', id),
+  attEnforce: (limit, keepId) => ipcRenderer.invoke('att-enforce', limit, keepId),
 });

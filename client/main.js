@@ -416,6 +416,39 @@ ipcMain.handle('att-show', (_e, file) => {
   const real = mayAccess(file);
   if (real) shell.showItemInFolder(real);
 });
+// A message with a file was deleted: remove our copy — only copies inside the attachments
+// folder, never the original file someone picked to send.
+ipcMain.handle('att-delete', (_e, id) => {
+  if (!safeId(id) || writing.has(id)) return false;
+  fs.rmSync(path.join(attDir(), id), { recursive: true, force: true });
+  return true;
+});
+// Keep the attachments folder under `limit` bytes (0 = no limit): oldest files go first.
+// Returns the message ids whose files were removed.
+ipcMain.handle('att-enforce', (_e, limit, keepId) => {
+  limit = Number(limit) || 0;
+  if (!limit) return [];
+  let entries = [];
+  try { entries = fs.readdirSync(attDir(), { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { return []; }
+  const items = [];
+  let total = 0;
+  for (const d of entries) {
+    const dir = path.join(attDir(), d.name);
+    let size = 0, t = 0;
+    try {
+      for (const f of fs.readdirSync(dir)) { const s = fs.statSync(path.join(dir, f)); size += s.size; t = Math.max(t, s.mtimeMs); }
+    } catch {}
+    total += size;
+    if (d.name !== keepId && !writing.has(d.name)) items.push({ id: d.name, dir, size, t });
+  }
+  items.sort((a, b) => a.t - b.t);
+  const removed = [];
+  for (const it of items) {
+    if (total <= limit) break;
+    try { fs.rmSync(it.dir, { recursive: true, force: true }); total -= it.size; removed.push(it.id); } catch {}
+  }
+  return removed;
+});
 
 // Noise suppression models (wasm) — fetch() can't read file:// URLs, so the renderer asks here.
 ipcMain.handle('read-asset', (_e, name) => {
@@ -433,16 +466,42 @@ ipcMain.handle('relaunch', () => {
   app.quit(); // before-quit still stops a hosted room and its router port
 });
 
-// Chat history lives in a plain file (written atomically) rather than localStorage, which
-// Chromium flushes lazily — a crash would lose the latest messages.
-const chatFile = () => path.join(app.getPath('userData'), 'chat-history.json');
+// Chat history is an append-only log (one JSON message per line; a later line with the same
+// id replaces the earlier one). A new message or reaction appends a line instead of rewriting
+// the whole history (with all picture previews) every time. The log is compacted on load.
+// Before 1.0.3 the history was one JSON array in chat-history.json — read once, then replaced.
+const chatLog = () => path.join(app.getPath('userData'), 'chat-log.jsonl');
+const legacyChatFile = () => path.join(app.getPath('userData'), 'chat-history.json');
+function writeChatLog(list) {
+  const tmp = chatLog() + '.tmp';
+  fs.writeFileSync(tmp, list.map((m) => JSON.stringify(m) + '\n').join(''));
+  fs.renameSync(tmp, chatLog());
+}
 ipcMain.handle('chat-load', () => {
-  try { return JSON.parse(fs.readFileSync(chatFile(), 'utf8')); } catch { return null; }
+  let text = null;
+  try { text = fs.readFileSync(chatLog(), 'utf8'); } catch {}
+  if (text == null) {
+    try { return JSON.parse(fs.readFileSync(legacyChatFile(), 'utf8')); } catch { return null; }
+  }
+  const byId = new Map();
+  let lines = 0;
+  for (const line of text.split('\n')) {
+    if (!line) continue;
+    lines++;
+    try { const m = JSON.parse(line); if (m && typeof m.id === 'string') { byId.delete(m.id); byId.set(m.id, m); } } catch {}
+  }
+  const list = [...byId.values()];
+  if (lines > list.length * 1.3 + 50) { try { writeChatLog(list); } catch {} } // compact
+  return list;
 });
-ipcMain.handle('chat-save', (_e, list) => {
+ipcMain.handle('chat-save', (_e, list) => { // full rewrite: after deletes, pruning, migration
   if (!Array.isArray(list)) return false;
-  const tmp = chatFile() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(list));
-  fs.renameSync(tmp, chatFile());
+  writeChatLog(list);
+  try { fs.rmSync(legacyChatFile(), { force: true }); } catch {}
+  return true;
+});
+ipcMain.handle('chat-append', (_e, list) => {
+  if (!Array.isArray(list) || !list.length) return false;
+  fs.appendFileSync(chatLog(), list.map((m) => JSON.stringify(m) + '\n').join(''));
   return true;
 });

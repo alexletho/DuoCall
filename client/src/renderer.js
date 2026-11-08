@@ -168,7 +168,7 @@ function openFloat(id, anchor) {
 }
 
 // ---------------------------------------------------------------- settings
-const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUser', 'turnPass', 'codec'];
+const FIELDS = ['username', 'serverUrl', 'room', 'password', 'turnUrl', 'turnUser', 'turnPass', 'codec', 'filesLimit'];
 function loadSettings() {
   const saved = storeGet('duocall', {}) || {};
   for (const f of FIELDS) if (saved[f] != null) $(f).value = saved[f];
@@ -176,6 +176,7 @@ function loadSettings() {
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
   if (saved.sounds != null) $('callSounds').checked = saved.sounds;
+  if (saved.msgSounds != null) $('msgSounds').checked = saved.msgSounds;
   st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
   st.theme = saved.theme && typeof saved.theme === 'object' ? saved.theme : { mode: 'dark', accent: 'tangerine' };
   applyTheme();
@@ -193,6 +194,7 @@ function saveSettings() {
   s.shareAudio = $('shareAudio').checked;
   s.screenAec = $('screenAec').checked;
   s.sounds = $('callSounds').checked;
+  s.msgSounds = $('msgSounds').checked;
   s.noise = st.noiseMode;
   s.theme = st.theme;
   s.clientId = st.clientId;
@@ -1373,45 +1375,51 @@ function pickSource() {
 }
 
 let audioCtx = null;
-// Small synthesized chimes: [frequency Hz, start s] per note.
+// Small synthesized sounds. notes: [frequency Hz, start s, glide-to Hz?]; len: note length s.
 const SOUNDS = {
-  open: [[523.25, 0], [659.25, 0.1], [783.99, 0.2], [1046.5, 0.3]],  // you started a room
-  join: [[659.25, 0], [987.77, 0.11]],                                  // someone came in
-  leave: [[783.99, 0], [523.25, 0.13]],                                 // someone left
-  message: [[880, 0]],
+  open: { notes: [[523.25, 0], [659.25, 0.1], [783.99, 0.2], [1046.5, 0.3]] }, // you started a room
+  join: { notes: [[659.25, 0], [987.77, 0.11]] },                               // someone came in
+  leave: { notes: [[783.99, 0], [523.25, 0.13]] },                              // someone left
+  message: { notes: [[1174.66, 0], [1567.98, 0.07]], peak: 0.07, len: 0.3, chat: true }, // got a message
+  send: { notes: [[420, 0, 900]], peak: 0.08, len: 0.12, octave: 0, chat: true },        // "pop" when you send
 };
 const soundAt = {};
 function playSound(kind) {
-  if (kind !== 'message' && !$('callSounds').checked) return;
+  const snd = SOUNDS[kind];
+  if (!snd || !$(snd.chat ? 'msgSounds' : 'callSounds').checked) return;
   const now = performance.now();
-  if (soundAt[kind] != null && now - soundAt[kind] < 700) return; // two friends at once → one chime
+  if (soundAt[kind] != null && now - soundAt[kind] < (snd.chat ? 150 : 700)) return; // two friends at once → one chime
   soundAt[kind] = now;
   st.soundLog?.push(kind); // tests
   try {
     audioCtx = audioCtx || new AudioContext();
     if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
     const t0 = audioCtx.currentTime + 0.02;
-    for (const [f, dt] of SOUNDS[kind]) {
+    const len = snd.len || 0.4;
+    for (const [f, dt, f2] of snd.notes) {
       const o = audioCtx.createOscillator();
       const o2 = audioCtx.createOscillator(); // soft octave on top: a bell rather than a beep
       const g = audioCtx.createGain();
       const g2 = audioCtx.createGain();
-      o.frequency.value = f;
-      o2.frequency.value = f * 2;
-      g2.gain.value = 0.25;
       const t = t0 + dt;
-      const peak = kind === 'message' ? 0.15 : 0.12;
+      o.frequency.setValueAtTime(f, t);
+      o2.frequency.setValueAtTime(f * 2, t);
+      if (f2) {
+        o.frequency.exponentialRampToValueAtTime(f2, t + len * 0.7);
+        o2.frequency.exponentialRampToValueAtTime(f2 * 2, t + len * 0.7);
+      }
+      g2.gain.value = snd.octave ?? 0.25;
+      const peak = snd.peak || 0.12;
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + len);
       o.connect(g);
       o2.connect(g2).connect(g);
       g.connect(audioCtx.destination);
-      for (const x of [o, o2]) { x.start(t); x.stop(t + 0.45); }
+      for (const x of [o, o2]) { x.start(t); x.stop(t + len + 0.05); }
     }
   } catch {}
 }
-const beep = () => playSound('message');
 
 // ---------------------------------------------------------------- toast & fullscreen
 function toast(text) {
@@ -1559,8 +1567,7 @@ async function enterCall({ urls, room, password }) {
     return;
   }
   updateLayout();
-  st.statsTimer = setInterval(updateStats, 1000);
-  st.levelTimer = setInterval(pollLevels, 250);
+  startCallTimers();
 }
 
 async function hostRoom() {
@@ -1630,8 +1637,7 @@ async function leave() {
   stopPwShare();
   $('localCam').srcObject = null;
   $('localScreen').srcObject = null;
-  clearInterval(st.statsTimer);
-  clearInterval(st.levelTimer);
+  stopCallTimers();
   if (st.hosting && window.duocall) await window.duocall.hostStop().catch(() => {});
   st.hosting = null;
   st.invite = null;
@@ -1654,6 +1660,21 @@ $('quality').onchange = onQualityChange;
 $('btnLeave').onclick = leave;
 $('btnStats').onclick = () => { $('stats').classList.toggle('hidden'); updateStats(); };
 $('callSounds').onchange = () => saveSettings();
+$('msgSounds').onchange = () => saveSettings();
+// Speaking highlights and connection details only matter on screen: pause them while the
+// window is minimized or hidden (the call itself keeps running).
+function startCallTimers() {
+  stopCallTimers();
+  if (document.hidden || $('call').classList.contains('hidden')) return;
+  st.statsTimer = setInterval(updateStats, 1000);
+  st.levelTimer = setInterval(pollLevels, 250);
+}
+function stopCallTimers() {
+  clearInterval(st.statsTimer);
+  clearInterval(st.levelTimer);
+  st.statsTimer = st.levelTimer = null;
+}
+document.addEventListener('visibilitychange', () => (document.hidden ? stopCallTimers() : startCallTimers()));
 $('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.volume = Number(e.target.value); refreshEchoRefs(); };
 $('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
 $('shareAudio').onchange = saveSettings;

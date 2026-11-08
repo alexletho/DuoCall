@@ -164,6 +164,10 @@ move to the side. Click again to put it back.
   excludes DuoCall, typical on macOS) — no point burning CPU.
 - **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
 - Spellcheck in Chromium is off (it downloaded dictionaries and held them in memory); the chat keeps only the latest messages in the window.
+- **Only English Chromium language files** are packed (the other 54 took ~47 MB on disk).
+- **Minimized window:** the speaking highlight and connection-details timers pause while the window is hidden; the call keeps running.
+- **Chat:** messages are looked up by id (no scanning thousands of messages on every file-progress update), and history is saved
+  by appending changed messages instead of rewriting the whole file.
 - The window remembers its size and position; the number of unread messages shows on the app icon and in the window title.
 
 ## Updating Chromium (by hand)
@@ -186,6 +190,8 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.0.3** — edit and delete messages, message sounds, received-files size limit, clearer chat-switch notes,
+faster chat saving, smaller app (English-only Chromium), less CPU while minimized.
 **1.0.2** — join/leave/room sounds; when the host leaves, the others keep talking; a chat is strictly the people in the call.
 **1.0.1** — separate chats: each group of friends has its own history, which is synced only with the people who were in it.
 **1.0.0** — 8 themes and 12 accent colors; Electron 43.8.7 (current Chromium security patches).
@@ -204,7 +210,8 @@ Up to three people can be in a room; a fourth gets "the room is full". Everyone 
 - B or C leaves and comes back — any number of times, as long as A's room is open. Each comes back into the chat of whoever is there.
 - **The host leaves** — the room lives in the host's app, so nobody new can join any more. Whoever is still in the call
   stays connected and keeps talking and chatting (the status says "room closed to new people"). To call again, someone starts a new room.
-- Sounds: a chime when you start a room, when someone joins and when someone leaves. Switch them off in the volume menu (🔊).
+- Sounds: a chime when you start a room, when someone joins and when someone leaves; a soft pop when you send a message and a
+  chime when one arrives. Both kinds can be switched off in the volume menu (🔊).
 
 If several people share a screen at once, the viewer has one screen on the stage and the rest as small tiles on the side. Click a tile to swap.
 
@@ -218,18 +225,27 @@ new messages trigger a system notification. In fullscreen mode they appear as po
 
 **Separate chats.** Each installation has a permanent random ID. A chat belongs to the exact set of people in the call:
 you + Borya is one chat, you + Vanya is another, all three of you is a third. The header shows who the chat is with.
-Someone joins → everyone switches to the chat of the bigger group (a note says so); they leave → you're back in your previous chat.
+Someone joins → everyone switches to the chat of the bigger group; they leave → you're back in your previous chat. Each switch
+shows a note as a popup and as a grey line in the chat, e.g. "New chat with Borya and Vanya. Your chat with Borya comes back when
+it's just you again." and "Vanya left. You're back in your chat with Borya."
 A friend never receives (or can request) messages or files from a chat they weren't part of.
 History from before 1.0.1 is split automatically: a friend's message goes to your chat with that friend, your own message to the chat
 of the nearest message from someone else.
 
-**History is saved** on each computer (the last 5000 messages per chat, file `chat-history.json` in the app's data folder) and
-survives restarts and even crashes. When someone joins the room, you exchange the messages and reactions you're missing,
+**History is saved** on each computer (the last 5000 messages per chat, file `chat-log.jsonl` in the app's data folder) and
+survives restarts and even crashes. A new message only adds a line to that file (it used to rewrite the whole history,
+picture previews included, every time). When someone joins the room, you exchange the messages and reactions you're missing,
 but only from the chats you share. The chat shows the latest 150 messages; the rest load with the "Show earlier messages" button.
 "Delete" (trash can) clears the current chat only on your computer.
 
 **Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
 ~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
+
+**Edit and delete.** Hover your own message: ✎ edits it (Enter saves, Esc cancels), 🗑 deletes it for everyone.
+An edited message shows "edited · see original" — click it to see the text before the edit. A deleted message becomes a grey
+"Message deleted" line, and a deleted file is removed from friends' attachments folders (never the original you sent from).
+Friends who are offline get the edit or deletion the next time you're in a call together. Of course, someone could have copied
+the message before you deleted it.
 
 **Reactions.** Hover a message and click ☺ — 24 to choose from (👍 😂 ❤️ 🔥 … 💩 🍿 🎮). Click a reaction under a message to add or remove your own.
 Hovering a reaction shows who reacted.
@@ -241,6 +257,9 @@ Hovering a reaction shows who reacted.
   on Linux `~/.config/DuoCall`). Files you send are taken from where they lie, without copying.
 - If you weren't in the room when a file was sent, it arrives in the history with a "Download" button: the app asks for it from
   anyone from that chat who is currently online and has it.
+- **Size limit for received files:** Advanced → "Received files": keep up to 500 MB / 2 GB (default) / 10 GB / no limit.
+  When the folder is full, the oldest received files are removed; their messages stay, with a "Download" button while a friend
+  still has the file. Files you sent are never touched.
 - Measured: 190 MB over a local network in 4.5 s, the app's memory grows by ~120 MB at most (the file is written to disk in pieces).
 
 ## Platform notes
