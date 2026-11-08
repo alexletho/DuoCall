@@ -57,42 +57,50 @@ function levinson(r, b, n, f, bk, x, tmp) {
   return true;
 }
 
+// Reuse a buffer (cleared) when a new share resets the processor, instead of allocating.
+const zeroed = (a, Type, n) => (a && a.length === n ? a.fill(0) : new Type(n));
+
 class EchoRemover extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.ref = new Float32Array(HISTORY);
-    this.pos = 0;
-    this.w = new Float32Array(TAPS);   // least-squares filter
-    this.echoOnly = false;
-    this.useLs = false;
-    this.mature = 0;
-    this.lsS = 0; this.capS = 0;       // ~30 ms smoothed energies (gate decision)
-    this.lsL = 0; this.capL = 0;       // ~0.5 s smoothed energies (is the filter helping?)
-    this.gain = 1;
-    this.r = new Float64Array(TAPS);  // reference autocorrelation (Toeplitz)
-    this.p = new Float64Array(TAPS);  // cross-correlation capture × reference window
-    this.rb = new Float64Array(TAPS);
-    this.pb = new Float64Array(TAPS);
-    this.rr = new Float64Array(TAPS);
-    this.sol = new Float64Array(TAPS);
-    this.f = new Float64Array(TAPS); this.bk = new Float64Array(TAPS); this.tmp = new Float64Array(TAPS + 1);
-    this.delay = -1;
-    this.enabled = true;
-    this.quanta = 0;
-    this.capE = 0; this.outE = 0; this.harm = 0;
-    this.decRef = new Float32Array(SEND);
-    this.decCap = new Float32Array(SEND);
-    this.decN = 0;
-    this.accR = 0; this.accC = 0; this.accK = 0;
-    this.statQuanta = 0; this.solves = 0; this.resets = 0;
+    this.init();
     this.port.onmessage = (e) => {
       const d = e.data;
+      if (d.reset) this.init(); // a new share reuses this processor (see echo.js)
       if (typeof d.delay === 'number') {
         if (this.delay < 0 || Math.abs(d.delay - this.delay) > 8) this.resetModel();
         this.delay = d.delay;
       }
       if (typeof d.enabled === 'boolean') this.enabled = d.enabled;
     };
+  }
+
+  init() {
+    this.ref = zeroed(this.ref, Float32Array, HISTORY);
+    this.pos = 0;
+    this.w = zeroed(this.w, Float32Array, TAPS);   // least-squares filter
+    this.echoOnly = false;
+    this.useLs = false;
+    this.mature = 0;
+    this.lsS = 0; this.capS = 0;       // ~30 ms smoothed energies (gate decision)
+    this.lsL = 0; this.capL = 0;       // ~0.5 s smoothed energies (is the filter helping?)
+    this.gain = 1;
+    this.r = zeroed(this.r, Float64Array, TAPS);  // reference autocorrelation (Toeplitz)
+    this.p = zeroed(this.p, Float64Array, TAPS);  // cross-correlation capture × reference window
+    this.rb = zeroed(this.rb, Float64Array, TAPS);
+    this.pb = zeroed(this.pb, Float64Array, TAPS);
+    this.rr = zeroed(this.rr, Float64Array, TAPS);
+    this.sol = zeroed(this.sol, Float64Array, TAPS);
+    this.f = zeroed(this.f, Float64Array, TAPS); this.bk = zeroed(this.bk, Float64Array, TAPS); this.tmp = zeroed(this.tmp, Float64Array, TAPS + 1);
+    this.delay = -1;
+    this.enabled = true;
+    this.quanta = 0;
+    this.capE = 0; this.outE = 0; this.harm = 0;
+    this.decRef = zeroed(this.decRef, Float32Array, SEND);
+    this.decCap = zeroed(this.decCap, Float32Array, SEND);
+    this.decN = 0;
+    this.accR = 0; this.accC = 0; this.accK = 0;
+    this.statQuanta = 0; this.solves = 0; this.resets = 0;
   }
 
   resetModel() {

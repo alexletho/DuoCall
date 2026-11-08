@@ -390,9 +390,17 @@ function pickCodec(params) {
 // Screen audio is music/games, not voice: stereo Opus with a high bitrate on the second audio
 // m-section. Applied to both descriptions — the remote one makes our encoder send stereo,
 // our local one makes our decoder keep stereo instead of downmixing.
-function tuneScreenAudioSdp(desc) {
+// Starting guess for the connection speed (kbit/s). WebRTC otherwise starts at ~300 and needs
+// 10–20 s to climb, so a first share began at 270p and crept up (a second share in the same
+// call started at 1080p, the estimate already high). If the link is slower, it drops in ~1–2 s.
+const START_KBPS = 5000;
+
+// SDP tweaks, applied to our own and the friend's description: start bitrate for video,
+// stereo high-quality Opus for the screen's sound (the second audio section).
+function tuneSdp(desc) {
   let audioIdx = 0;
   const sdp = desc.sdp.split(/(?=^m=)/m).map((sec) => {
+    if (sec.startsWith('m=video')) return withStartBitrate(sec);
     if (!sec.startsWith('m=audio') || audioIdx++ !== 1) return sec;
     const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sec)?.[1];
     if (!pt) return sec;
@@ -404,11 +412,26 @@ function tuneScreenAudioSdp(desc) {
   return { type: desc.type, sdp };
 }
 
+function withStartBitrate(sec) {
+  const eol = sec.includes('\r\n') ? '\r\n' : '\n';
+  const pts = [...sec.matchAll(/a=rtpmap:(\d+) (H264|VP8|VP9|AV1)\//gi)].map((m) => m[1]);
+  for (const pt of pts) {
+    const fmtp = new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`);
+    if (fmtp.test(sec)) {
+      sec = sec.replace(fmtp, (_m, params) => `a=fmtp:${pt} ` +
+        [...params.split(';').filter((x) => x && !/^x-google-start-bitrate=/.test(x)), `x-google-start-bitrate=${START_KBPS}`].join(';'));
+    } else {
+      sec = sec.replace(new RegExp(`(a=rtpmap:${pt} [^\\r\\n]*)`), `$1${eol}a=fmtp:${pt} x-google-start-bitrate=${START_KBPS}`);
+    }
+  }
+  return sec;
+}
+
 async function setLocal(p, desc) {
   try {
-    await p.pc.setLocalDescription(tuneScreenAudioSdp(desc));
+    await p.pc.setLocalDescription(tuneSdp(desc));
   } catch (e) {
-    console.warn('stereo SDP rejected, using default', e);
+    console.warn('tuned SDP rejected, using default', e);
     await p.pc.setLocalDescription(desc);
   }
 }
@@ -421,7 +444,7 @@ async function makeOffer(p) {
 
 async function handleOffer(p, sdp) {
   const pc = p.pc;
-  await pc.setRemoteDescription(tuneScreenAudioSdp(sdp));
+  await pc.setRemoteDescription(tuneSdp(sdp));
   for (const t of pc.getTransceivers()) t.direction = 'sendrecv';
   attachLocalTracks(p);
   applyCodecPreference(p);
@@ -926,7 +949,7 @@ async function onSignal(msg) {
 
     case 'answer':
       if (!p) return;
-      await p.pc.setRemoteDescription(tuneScreenAudioSdp(msg.sdp));
+      await p.pc.setRemoteDescription(tuneSdp(msg.sdp));
       await flushIce(p);
       await applySenderParams();
       break;

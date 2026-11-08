@@ -63,44 +63,63 @@ class EchoRemoverGraph {
   // captured sound (e.g. the OS already excludes DuoCall) — the caller can then drop the graph.
   static async create(captureTrack, { enabled = true, onStat, onNoEcho, sinkId = '' } = {}) {
     const g = new EchoRemoverGraph();
-    const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
-    if (sinkId) ctx.setSinkId?.(sinkId).catch(() => {}); // play through the speakers chosen in Settings
+    // Everything heavy is made once and reused by every share, paused in between: Chromium
+    // never fully frees a closed AudioContext, a MediaStream source or a worklet processor
+    // (its audio-thread memory is collected only rarely), so building them per share made
+    // memory creep up share after share. Per share there is just one new capture input.
+    const S = EchoRemoverGraph;
+    if (!S.ctx || S.ctx.state === 'closed') {
+      const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+      await ctx.audioWorklet.addModule('echo-worklet.js');
+      const node = new AudioWorkletNode(ctx, 'echo-remover', {
+        numberOfInputs: 2,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+      });
+      const refMix = ctx.createGain();
+      refMix.connect(node, 0, 1);
+      const dest = ctx.createMediaStreamDestination();
+      dest.channelCount = 2;
+      node.connect(dest);
+      // messages go to whichever share is running now
+      node.port.onmessage = (e) => S.current?.onPort(e.data);
+      Object.assign(S, { ctx, node, refMix, dest, plugs: new Map() });
+      S.shared = ctx;
+    }
+    const ctx = S.ctx;
+    if (sinkId !== undefined && ctx.sinkId !== sinkId) ctx.setSinkId?.(sinkId).catch(() => {}); // the speakers chosen in Settings
+    S.current?.close();
+    S.current = g;
     g.ctx = ctx;
-    await ctx.audioWorklet.addModule('echo-worklet.js');
-    const node = new AudioWorkletNode(ctx, 'echo-remover', {
-      numberOfInputs: 2,
-      numberOfOutputs: 1,
-      outputChannelCount: [2],
-      channelCount: 2,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'speakers',
-    });
-    g.node = node;
-    ctx.createMediaStreamSource(new MediaStream([captureTrack])).connect(node, 0, 0);
-    g.refMix = ctx.createGain();
-    g.refMix.connect(node, 0, 1);
-    const dest = ctx.createMediaStreamDestination();
-    dest.channelCount = 2;
-    node.connect(dest);
-    g.track = dest.stream.getAudioTracks()[0];
-    g.refs = new Map(); // key -> { stream, src, gain }
+    g.node = S.node;
+    g.refMix = S.refMix;
+    g.track = S.dest.stream.getAudioTracks()[0];
+    g.node.port.postMessage({ reset: true }); // a fresh start for the filter and delay
+    g.capSrc = ctx.createMediaStreamSource(new MediaStream([captureTrack]));
+    g.capSrc.connect(g.node, 0, 0);
+    g.refs = new Map(); // key -> { stream, gain }
     g.onStat = onStat;
     g.onNoEcho = onNoEcho;
     g.talkWindows = 0;
-    g.fft = new FFT(ECHO_FFT);
+    g.fft = S.fft ||= new FFT(ECHO_FFT);
     g.bufRef = new Float32Array(ECHO_WIN);
     g.bufCap = new Float32Array(ECHO_WIN);
     g.filled = 0;
     g.sinceEstimate = 0;
     g.candidate = null;
     g.delay = null;
-    node.port.onmessage = (e) => {
-      if (e.data.ref) g.push(e.data.ref, e.data.cap);
-      else if (e.data.stat) g.onStat?.({ ...e.data.stat, delayMs: g.delay != null ? Math.round(g.delay / 48) : null });
-    };
     g.setEnabled(enabled);
     if (ctx.state !== 'running') await ctx.resume().catch(() => {});
     return g;
+  }
+
+  onPort(d) {
+    if (this.closed) return;
+    if (d.ref) this.push(d.ref, d.cap);
+    else if (d.stat) this.onStat?.({ ...d.stat, delayMs: this.delay != null ? Math.round(this.delay / 48) : null });
   }
 
   setEnabled(on) {
@@ -111,6 +130,23 @@ class EchoRemoverGraph {
   // While the remover runs, these streams are *played through this graph* (the <audio>
   // elements are muted by the caller): the reference is then exactly what reaches the
   // speakers, instead of a copy that drifts by fractions of a millisecond.
+  // The source node of each friend's stream lives in the shared context and is reused by
+  // every share (EchoRemoverGraph.plugs): Chromium doesn't free a MediaStream source node
+  // once created, so making new ones per share leaked ~0.25 MB each time.
+  static plug(ctx, stream) {
+    const plugs = EchoRemoverGraph.plugs;
+    for (const [s, n] of plugs) { // friends who left: let their nodes go
+      if (s.getAudioTracks().every((t) => t.readyState === 'ended')) { n.src.disconnect(); n.gain.disconnect(); plugs.delete(s); }
+    }
+    let n = plugs.get(stream);
+    if (!n) {
+      n = { src: ctx.createMediaStreamSource(stream), gain: ctx.createGain() };
+      n.src.connect(n.gain);
+      plugs.set(stream, n);
+    }
+    return n;
+  }
+
   setRefs(list) {
     const seen = new Set();
     for (const { key, stream, volume } of list) {
@@ -118,24 +154,22 @@ class EchoRemoverGraph {
       seen.add(key);
       let r = this.refs.get(key);
       if (r && r.stream !== stream) {
-        r.src.disconnect();
+        r.gain.disconnect();
         this.refs.delete(key);
         r = null;
       }
       if (!r) {
-        const src = this.ctx.createMediaStreamSource(stream);
-        const gain = this.ctx.createGain();
-        src.connect(gain);
+        const { gain } = EchoRemoverGraph.plug(this.ctx, stream);
+        gain.disconnect();
         gain.connect(this.refMix);
         gain.connect(this.ctx.destination);
-        r = { stream, src, gain };
+        r = { stream, gain };
         this.refs.set(key, r);
       }
       r.gain.gain.value = volume;
     }
     for (const [key, r] of this.refs) {
       if (!seen.has(key)) {
-        r.src.disconnect();
         r.gain.disconnect();
         this.refs.delete(key);
       }
@@ -143,6 +177,7 @@ class EchoRemoverGraph {
   }
 
   push(ref, cap) {
+    if (this.closed) return;
     const n = ref.length;
     this.bufRef.copyWithin(0, n);
     this.bufCap.copyWithin(0, n);
@@ -209,12 +244,21 @@ class EchoRemoverGraph {
     this.candidate = delay48;
   }
 
+  // Unplug this share. The shared parts stay for the next one, with the context paused.
   close() {
-    for (const r of this.refs.values()) r.src.disconnect();
+    if (this.closed) return;
+    this.closed = true;
+    this.onStat = this.onNoEcho = null;
+    for (const r of this.refs.values()) r.gain.disconnect();
     this.refs.clear();
-    this.track.stop();
-    this.ctx.close().catch(() => {});
+    this.capSrc.disconnect();
+    this.bufRef = this.bufCap = null;
+    if (EchoRemoverGraph.current === this) {
+      EchoRemoverGraph.current = null;
+      this.ctx.suspend().catch(() => {});
+    }
   }
+
 }
 
 window.EchoRemoverGraph = EchoRemoverGraph;

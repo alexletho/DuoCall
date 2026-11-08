@@ -165,6 +165,12 @@ move to the side. Click again to put it back.
 - **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
 - Spellcheck in Chromium is off (it downloaded dictionaries and held them in memory); the chat keeps only the latest messages in the window.
 - **Only English Chromium language files** are packed (the other 54 took ~47 MB on disk).
+- **Screen sharing starts sharp.** WebRTC normally starts a call guessing ~0.3 Mbit/s and needs 10–20 s to climb, so a
+  first share began at 270p. DuoCall starts the guess at 5 Mbit/s: the first share is 1080p within a second. On a slower
+  connection it drops to what fits within 1–2 s (measured with a 2 Mbit/s limit: no voice lost).
+- **Starting and stopping a share doesn't pile up memory.** The echo remover (computer sound while sharing) used to build a
+  new audio engine each time, and Chromium never fully frees those: ~0.7 MB more per share. Now one engine is kept (paused
+  between shares) and reused. Measured over 60 shares with real computer sound: no steady growth left.
 - **Minimized window:** the speaking highlight and connection-details timers pause while the window is hidden; the call keeps running.
 - **Chat:** messages are looked up by id (no scanning thousands of messages on every file-progress update), and history is saved
   by appending changed messages instead of rewriting the whole file.
