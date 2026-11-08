@@ -314,6 +314,7 @@ function removePeer(id) {
   st.peers.delete(id);
   refreshEchoRefs();
   if (st.focus === id) st.focus = null;
+  refreshChatGroup();
   updateLayout();
 }
 
@@ -598,7 +599,7 @@ function updateLayout() {
   $('screenVolumeWrap').classList.toggle('hidden', !sharers.some((p) => p.remote.screenAudio));
 
   if (!$('secMenu').classList.contains('hidden')) renderSecurity();
-  const canChat = peers.some((p) => p.dc?.readyState === 'open');
+  const canChat = peers.some((p) => p.dc?.readyState === 'open' && p.clientId);
   $('btnAttach').disabled = !canChat;
   $('chatInput').disabled = !canChat;
   $('chatInput').placeholder = canChat ? 'Message…' : 'Chat opens when a friend joins';
@@ -1502,7 +1503,7 @@ async function enterCall({ urls, room, password }) {
   showScreen('call');
   $('invite').classList.toggle('hidden', !st.hosting);
   setStatus('Connecting…', 'warn');
-  renderChat();
+  resetChatSession();
   await startMic();
   updateLayout();
   try {
@@ -1589,6 +1590,7 @@ async function leave() {
   st.hosting = null;
   st.invite = null;
   st.unread = 0;
+  resetChatSession();
   showScreen('join');
 }
 

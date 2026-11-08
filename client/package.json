@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",

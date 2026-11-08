@@ -186,6 +186,7 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.0.1** — separate chats: each group of friends has its own history, which is synced only with the people who were in it.
 **1.0.0** — 8 themes and 12 accent colors; Electron 43.8.7 (current Chromium security patches).
 **0.7** — encrypted signaling and safety codes, Linux sandbox, file access hardening, enlarging your own video, 24 reactions.
 **0.6** — avatars, reactions, files up to 200 MB, H.264 by default, durable settings storage.
@@ -208,10 +209,17 @@ of upload and two encodes at once (the app shows a reminder about this). If view
 The chat goes directly between participants, not through a server. Links open in the regular browser. While the window isn't focused,
 new messages trigger a system notification. In fullscreen mode they appear as pop-ups at the bottom.
 
-**History is saved** on each computer (the last 5000 messages, file `chat-history.json` in the app's data folder) and
-survives restarts and even crashes. When someone joins the room, participants send each other the messages and reactions they're missing.
-The chat shows the latest 150 messages; the rest load with the "Show earlier messages" button. "Delete" (trash can) clears history
-only on your computer.
+**Separate chats.** Each installation has a permanent random ID. A chat belongs to the exact set of people in the call:
+you + Borya is one chat, you + Vanya is another, all three of you is a third. The header shows who the chat is with.
+When a friend joins mid-call, the new group chat opens, but the messages already sent during this call stay on screen
+for those who saw them. A friend never receives (or can request) messages or files from a chat they weren't part of.
+History from before 1.0.1 is split automatically: a friend's message goes to your chat with that friend, your own message to the chat
+of the nearest message from someone else.
+
+**History is saved** on each computer (the last 5000 messages per chat, file `chat-history.json` in the app's data folder) and
+survives restarts and even crashes. When someone joins the room, you exchange the messages and reactions you're missing,
+but only from the chats you share. The chat shows the latest 150 messages; the rest load with the "Show earlier messages" button.
+"Delete" (trash can) clears the current chat only on your computer.
 
 **Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
 ~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
@@ -225,7 +233,7 @@ Hovering a reaction shows who reacted.
 - Received files are saved to the `attachments` folder in the app's data folder (on Mac `~/Library/Application Support/DuoCall`,
   on Linux `~/.config/DuoCall`). Files you send are taken from where they lie, without copying.
 - If you weren't in the room when a file was sent, it arrives in the history with a "Download" button: the app asks for it from
-  anyone currently online who has it.
+  anyone from that chat who is currently online and has it.
 - Measured: 190 MB over a local network in 4.5 s, the app's memory grows by ~120 MB at most (the file is written to disk in pieces).
 
 ## Platform notes

@@ -4,7 +4,12 @@
 // connection: "chat" (JSON messages) and "files" (file transfers, so a big file never blocks
 // the chat). Loaded after renderer.js and shares its globals (st, $, el, toast, …).
 //
-// Message: { id, a: author clientId, n: author name, t: ms, x: text,
+// Conversations: every message carries g — the sorted clientIds of everyone in the call when
+// it was sent ("alice,bob"). The chat shows the conversation of the people currently in the
+// call (plus whatever was said during this call), and history is only ever synced to someone
+// who was part of that conversation — calling a different friend never shows them your chats.
+//
+// Message: { id, g: conversation, a: author clientId, n: author name, t: ms, x: text,
 //            f?: { name, size, mime, thumb? },           — attachment (content travels separately)
 //            r?: { emoji: { clientId: [on 0|1, t, name] } } } — reactions, last write wins
 
@@ -28,12 +33,78 @@ st.fileIndex = {};       // message id -> path on disk (app only), persisted
 st.msgEls = new Map();   // message id -> rendered element
 st.renderCount = RENDER_PAGE;
 st.avatar = null;
+st.chatGroup = null;     // conversation shown right now (null until someone joins)
+st.liveIds = new Set();  // messages sent/received during this call — always shown
 
 const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 const openPeers = () => [...st.peers.values()].filter((p) => p.dc?.readyState === 'open');
 const fmtSize = (n) => n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(n < 10485760 ? 1 : 0)} MB`;
 const loadJSON = (k, d) => storeGet(k, d) ?? d;   // durable store (see renderer.js)
 const saveJSON = (k, v) => storeSet(k, v);
+
+// ---------------------------------------------------------------- conversations
+const groupKey = (ids) => [...new Set(ids)].sort().join(',');
+const groupHas = (m, cid) => !!cid && typeof m.g === 'string' && m.g.split(',').includes(cid);
+// Shown: the conversation of who's here, plus what was said during this call while at least
+// one of the people it was said to is still here (so a friend joining mid-call doesn't wipe
+// the screen, but a different friend joining later never sees the previous chat).
+const visible = (m) => st.chatGroup != null && (m.g === st.chatGroup ||
+  (st.liveIds.has(m.id) && m.g.split(',').some((c) => c !== st.clientId && st.chatGroup.split(',').includes(c))));
+// Peers we can chat with and know who they are (their profile arrived).
+const chatPeers = () => openPeers().filter((p) => p.clientId);
+// Peers that belong to the conversation of a message.
+const peersOf = (m) => chatPeers().filter((p) => groupHas(m, p.clientId));
+
+function currentGroup() {
+  const ids = chatPeers().map((p) => p.clientId);
+  return ids.length ? groupKey([st.clientId, ...ids]) : null;
+}
+
+// Re-pick the conversation when people join or leave. With nobody left we keep showing
+// the last one (read-only) instead of blanking the chat.
+function refreshChatGroup() {
+  const g = currentGroup();
+  if (g && g !== st.chatGroup) {
+    st.chatGroup = g;
+    st.renderCount = RENDER_PAGE;
+    renderChat();
+  }
+  renderChatWith();
+}
+
+function renderChatWith() {
+  const g = st.chatGroup;
+  const names = g ? g.split(',').filter((c) => c !== st.clientId).map((c) => st.profiles[c]?.n || 'Friend') : [];
+  $('chatWith').textContent = names.length ? `with ${names.join(' & ')}` : '';
+}
+
+// Called when a call starts or ends: forget the conversation and this call's messages.
+function resetChatSession() {
+  st.chatGroup = null;
+  st.liveIds.clear();
+  st.renderCount = RENDER_PAGE;
+  renderChat();
+  renderChatWith();
+}
+
+// History from before 1.0.1 has no conversation. A message from a friend belongs to the chat
+// with that friend; your own messages go to the chat of the nearest message from someone else.
+function migrateLegacy(list) {
+  let changed = false;
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (m.g) continue;
+    changed = true;
+    let who = m.a !== st.clientId ? m.a : null;
+    if (!who) {
+      let best = Infinity;
+      for (let j = i - 1; j >= 0; j--) if (list[j].a !== st.clientId) { best = m.t - list[j].t; who = list[j].a; break; }
+      for (let j = i + 1; j < list.length; j++) if (list[j].a !== st.clientId) { if (list[j].t - m.t < best) who = list[j].a; break; }
+    }
+    m.g = who ? groupKey([st.clientId, who]) : 'legacy';
+  }
+  return changed;
+}
 
 // ---------------------------------------------------------------- persistence
 // In the app the history is a file (see main.js); in a plain browser — localStorage.
@@ -43,6 +114,7 @@ async function loadChat() {
   if (!Array.isArray(list)) { try { list = JSON.parse(localStorage.getItem(CHAT_KEY)) || []; } catch { list = []; } }
   st.chat = Array.isArray(list) ? list.filter(validMsg).map(cleanMsg).sort((x, y) => x.t - y.t) : [];
   st.chatIds = new Set(st.chat.map((m) => m.id));
+  if (migrateLegacy(st.chat)) saveChat();
   st.profiles = loadJSON(PROFILES_KEY, {});
   st.fileIndex = loadJSON(FILES_KEY, {});
   st.avatar = loadJSON(AVATAR_KEY, null);
@@ -52,7 +124,9 @@ async function loadChat() {
 function writeChat() {
   saveTimer = null;
   if (st.chat.length > CHAT_MAX) {
-    st.chat = st.chat.slice(-CHAT_MAX);
+    // keep the newest CHAT_MAX messages of every conversation
+    const count = {};
+    st.chat = st.chat.reverse().filter((m) => (count[m.g] = (count[m.g] || 0) + 1) <= CHAT_MAX).reverse();
     st.chatIds = new Set(st.chat.map((m) => m.id));
   }
   if (window.duocall?.chatSave) window.duocall.chatSave(st.chat).catch((e) => console.warn('chat save failed', e));
@@ -68,6 +142,7 @@ function saveChat() {
 function validMsg(m) {
   if (!m || typeof m.id !== 'string' || m.id.length > 64 || typeof m.x !== 'string' ||
     typeof m.t !== 'number' || !isFinite(m.t) || typeof m.a !== 'string') return false;
+  if (m.g != null && !(typeof m.g === 'string' && m.g.length <= 400)) return false;
   if (m.f != null) {
     const f = m.f;
     if (typeof f !== 'object' || typeof f.name !== 'string' || !(f.size >= 0 && f.size <= ATT_MAX)) return false;
@@ -92,6 +167,7 @@ function cleanReactions(r) {
 
 function cleanMsg(m) {
   const c = { id: m.id.slice(0, 64), a: m.a.slice(0, 64), n: String(m.n || '').slice(0, 32), t: m.t, x: m.x.slice(0, 4000) };
+  if (m.g) c.g = m.g;
   if (m.f) {
     c.f = { name: m.f.name.slice(0, 160) || 'file', size: Math.floor(m.f.size), mime: String(m.f.mime || '').slice(0, 100) };
     if (m.f.thumb) c.f.thumb = m.f.thumb;
@@ -125,12 +201,14 @@ function mergeReactions(m, r) {
 }
 
 // Insert messages we don't have yet and merge reactions into ones we do; returns the new ones.
-function mergeMessages(list) {
+// live: sent or received during this call (shown whatever the conversation).
+function mergeMessages(list, live = false) {
   const added = [];
   const touched = [];
   for (const raw of list) {
-    if (!validMsg(raw)) continue;
+    if (!validMsg(raw) || !raw.g) continue;
     const m = cleanMsg(raw);
+    if (live) st.liveIds.add(m.id);
     if (st.chatIds.has(m.id)) {
       const cur = st.chat.find((x) => x.id === m.id);
       if (cur && m.r && mergeReactions(cur, m.r)) touched.push(cur);
@@ -146,8 +224,11 @@ function mergeMessages(list) {
   st.chat.push(...added);
   if (!appendOnly) st.chat.sort((x, y) => x.t - y.t);
   saveChat();
-  if (appendOnly) added.forEach((m) => appendMessage(m, true));
-  else renderChat(true);
+  const shown = added.filter(visible);
+  if (shown.length) {
+    if (shown[0].t >= lastShownT) shown.forEach((m) => appendMessage(m, true));
+    else renderChat(true);
+  }
   return added;
 }
 
@@ -157,17 +238,10 @@ function setupChatChannel(p) {
   const dc = p.pc.createDataChannel('chat', { negotiated: true, id: 0, ordered: true });
   p.dc = dc;
   dc.onopen = () => {
-    sendProfile(p);
-    // Tell the other side which recent messages (and reaction versions) we have.
-    const recent = st.chat.slice(-CHAT_SYNC);
-    dc.send(JSON.stringify({
-      type: 'chat-have',
-      ids: recent.map((m) => `${m.id}:${reactVersion(m)}`),
-      since: recent.length === CHAT_SYNC ? recent[0].t : 0,
-    }));
+    sendProfile(p); // history sync starts once we know who they are (see onProfile)
     updateLayout();
   };
-  dc.onclose = () => updateLayout();
+  dc.onclose = () => { refreshChatGroup(); updateLayout(); };
   dc.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
@@ -178,35 +252,41 @@ function setupChatChannel(p) {
 
 function onChatMessage(p, m) {
   switch (m.type) {
-    case 'chat':
-      if (m.msg) {
-        // a live attachment: its content follows on the files channel
-        if (m.msg.f && typeof m.msg.id === 'string' && !st.files.has(m.msg.id)) {
-          st.files.set(m.msg.id, { state: 'waiting', size: Number(m.msg.f.size) || 0 });
-        }
-        const added = mergeMessages([m.msg]);
-        if (added.length) notifyMessage(added[0]);
+    case 'chat': {
+      const msg = m.msg;
+      if (!msg || !p.clientId || msg.a !== p.clientId) return;
+      // DuoCall 1.0.0 doesn't tag messages: they belong to the conversation we're in now
+      if (msg.g == null) msg.g = currentGroup();
+      if (!groupHas(msg, st.clientId) || !groupHas(msg, p.clientId)) return;
+      // a live attachment: its content follows on the files channel
+      if (msg.f && typeof msg.id === 'string' && !st.files.has(msg.id)) {
+        st.files.set(msg.id, { state: 'waiting', size: Number(msg.f.size) || 0 });
       }
+      const added = mergeMessages([msg], true);
+      if (added.length) notifyMessage(added[0]);
       break;
+    }
     case 'react':
-      applyReaction(m);
+      applyReaction(p, m);
       break;
     case 'profile':
       onProfile(p, m);
       break;
     case 'chat-have': {
-      if (!Array.isArray(m.ids)) return;
+      if (!Array.isArray(m.ids) || !p.clientId) return;
       const theirs = new Map();
-      for (const s of m.ids) { const i = String(s).lastIndexOf(':'); theirs.set(String(s).slice(0, i), Number(String(s).slice(i + 1)) || 0); }
+      for (const s of m.ids.slice(0, CHAT_SYNC * 2)) { const i = String(s).lastIndexOf(':'); theirs.set(String(s).slice(0, i), Number(String(s).slice(i + 1)) || 0); }
       const since = Number(m.since) || 0;
-      const send = st.chat.slice(-CHAT_SYNC).filter((x) => x.t >= since &&
+      // only conversations they were part of
+      const send = sharedWith(p.clientId).filter((x) => x.t >= since &&
         (!theirs.has(x.id) || theirs.get(x.id) < reactVersion(x)));
       sendBatched(p.dc, 'chat-sync', send);
       break;
     }
     case 'chat-sync':
-      if (Array.isArray(m.msgs)) {
-        const added = mergeMessages(m.msgs.slice(0, CHAT_SYNC));
+      if (Array.isArray(m.msgs) && p.clientId) {
+        const ok = m.msgs.slice(0, CHAT_SYNC).filter((x) => x && groupHas(x, st.clientId) && groupHas(x, p.clientId));
+        const added = mergeMessages(ok).filter(visible);
         if (added.length) {
           st.syncedCount = (st.syncedCount || 0) + added.length;
           clearTimeout(st.syncToast);
@@ -218,6 +298,20 @@ function onChatMessage(p, m) {
       }
       break;
   }
+}
+
+// The recent messages of every conversation that includes this person.
+function sharedWith(cid) {
+  return st.chat.filter((x) => groupHas(x, cid)).slice(-CHAT_SYNC);
+}
+
+function sendHave(p) {
+  const recent = sharedWith(p.clientId);
+  p.dc.send(JSON.stringify({
+    type: 'chat-have',
+    ids: recent.map((m) => `${m.id}:${reactVersion(m)}`),
+    since: recent.length === CHAT_SYNC ? recent[0].t : 0,
+  }));
 }
 
 // Large syncs (images carry thumbnails) are split so no single message gets too big.
@@ -234,9 +328,9 @@ function sendBatched(dc, type, msgs) {
   flush();
 }
 
-function broadcast(obj) {
+function sendTo(peers, obj) {
   const s = JSON.stringify(obj);
-  for (const p of openPeers()) p.dc.send(s);
+  for (const p of peers) p.dc.send(s);
 }
 
 // ---------------------------------------------------------------- profiles / avatars
@@ -245,9 +339,9 @@ function sendProfile(p) {
 }
 
 function onProfile(p, m) {
-  if (typeof m.a !== 'string' || m.a.length > 64) return;
+  if (typeof m.a !== 'string' || !m.a || m.a.length > 64 || m.a.includes(',') || m.a === st.clientId) return;
+  if (p.clientId && p.clientId !== m.a) return; // identity can't change mid-call
   const av = typeof m.av === 'string' && m.av.startsWith('data:image/') && m.av.length < 120000 ? m.av : null;
-  p.clientId = m.a;
   p.avatar = av;
   const old = st.profiles[m.a];
   st.profiles[m.a] = { n: String(m.n || '').slice(0, 32), av, t: Date.now() };
@@ -255,7 +349,11 @@ function onProfile(p, m) {
   const entries = Object.entries(st.profiles).sort((x, y) => y[1].t - x[1].t).slice(0, 30);
   st.profiles = Object.fromEntries(entries);
   saveJSON(PROFILES_KEY, st.profiles);
-  if (!old || old.av !== av) renderChat(true);
+  const first = !p.clientId;
+  p.clientId = m.a;
+  if (first) sendHave(p);
+  refreshChatGroup();
+  if (!old || old.av !== av || old.n !== st.profiles[m.a].n) renderChat(true);
   updateLayout();
 }
 
@@ -317,13 +415,13 @@ function toggleReaction(msgId, emoji) {
   ((m.r ||= {})[emoji] ||= {})[st.clientId] = v;
   saveChat();
   rerenderMessage(m);
-  broadcast({ type: 'react', id: msgId, e: emoji, a: st.clientId, v });
+  sendTo(peersOf(m), { type: 'react', id: msgId, e: emoji, a: st.clientId, v });
 }
 
-function applyReaction(r) {
-  if (!REACTIONS.includes(r.e) || typeof r.a !== 'string' || !Array.isArray(r.v)) return;
+function applyReaction(p, r) {
+  if (!REACTIONS.includes(r.e) || r.a !== p.clientId || !Array.isArray(r.v)) return;
   const m = st.chat.find((x) => x.id === r.id);
-  if (!m) return;
+  if (!m || !groupHas(m, p.clientId)) return;
   const v = [r.v[0] ? 1 : 0, Number(r.v[1]) || 0, String(r.v[2] || '').slice(0, 32)];
   if (mergeReactions(m, { [r.e]: { [r.a]: v } })) {
     saveChat();
@@ -384,7 +482,7 @@ async function makeThumb(file) {
 async function attachFiles(fileList) {
   const files = [...fileList];
   if (!files.length) return;
-  if (!openPeers().length) { toast('You can send files once a friend is in the call'); return; }
+  if (!chatPeers().length) { toast('You can send files once a friend is in the call'); return; }
   for (const file of files) {
     if (file.size > ATT_MAX) { toast(`“${file.name}” is ${fmtSize(file.size)} — the limit is 200 MB`); continue; }
     if (file.size === 0) continue;
@@ -397,15 +495,18 @@ async function attachFiles(fileList) {
     }
     st.files.set(id, { state: 'done', path, blob: path ? null : file, size: file.size, mine: true });
     indexFile(id, path);
+    const g = currentGroup();
+    if (!g) break;
     const msg = {
-      id, a: st.clientId, n: st.settings.username, t: Date.now(), x: '',
+      id, g, a: st.clientId, n: st.settings.username, t: Date.now(), x: '',
       f: { name, size: file.size, mime: file.type || '' },
     };
     const thumb = await makeThumb(file);
     if (thumb) msg.f.thumb = thumb;
-    broadcast({ type: 'chat', msg });
-    mergeMessages([msg]);
-    for (const p of openPeers()) queueSend(p, id);
+    const to = peersOf(msg);
+    sendTo(to, { type: 'chat', msg });
+    mergeMessages([msg], true);
+    for (const p of to) queueSend(p, id);
   }
   $('chatList').scrollTop = $('chatList').scrollHeight;
 }
@@ -461,9 +562,11 @@ async function pumpSend(p) {
   try {
     while (p.txQueue.length && dc.readyState === 'open') {
       const id = p.txQueue.shift();
+      const msg = st.chat.find((m) => m.id === id);
+      if (!msg?.f || !groupHas(msg, p.clientId)) continue; // only files from chats they're in
       const src = await localFile(id);
       if (!src) continue;
-      const meta = st.chat.find((m) => m.id === id)?.f;
+      const meta = msg.f;
       dc.send(JSON.stringify({ type: 'file-start', id, size: src.size, name: meta?.name || 'file' }));
       const tx = { sent: 0, size: src.size, t0: performance.now() };
       (st.tx ||= new Map()).set(`${id}|${p.id}`, tx);
@@ -537,6 +640,7 @@ async function onFileControl(p, m) {
       p.skip.add(id);
       break;
     case 'file-req': {
+      if (!groupHas(st.chat.find((x) => x.id === id) || {}, p.clientId)) return;
       const src = await localFile(id);
       if (src) p.fdc.send(JSON.stringify({ type: 'file-have', id }));
       break;
@@ -592,9 +696,10 @@ function failReceive(p, why) {
 }
 
 function requestFile(id) {
-  const peers = openPeers().filter((p) => p.fdc?.readyState === 'open');
-  if (!peers.length) { toast('Nobody is in the call to get it from'); return; }
-  const size = st.chat.find((m) => m.id === id)?.f?.size || 0;
+  const msg = st.chat.find((m) => m.id === id);
+  const peers = msg ? peersOf(msg).filter((p) => p.fdc?.readyState === 'open') : [];
+  if (!peers.length) { toast('Nobody from this chat is in the call to get it from'); return; }
+  const size = msg.f?.size || 0;
   st.files.set(id, { state: 'requesting', size, done: 0 });
   throttleCard(id, true);
   for (const p of peers) p.fdc.send(JSON.stringify({ type: 'file-req', id }));
@@ -788,6 +893,7 @@ function buildMessage(m) {
 }
 
 let lastRenderedDay = null;
+let lastShownT = 0;
 function appendMessage(m, live) {
   const list = $('chatList');
   const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
@@ -799,6 +905,7 @@ function appendMessage(m, live) {
   const box = buildMessage(m);
   st.msgEls.set(m.id, box);
   list.append(box);
+  lastShownT = Math.max(lastShownT, m.t);
   $('chatEmpty').classList.add('hidden');
   if (!live || atBottom || m.a === st.clientId) list.scrollTop = list.scrollHeight;
 }
@@ -818,14 +925,17 @@ function renderChat(keepScroll) {
   list.querySelectorAll('.msg, .day-sep, .show-earlier').forEach((x) => x.remove());
   st.msgEls.clear();
   lastRenderedDay = null;
-  const start = Math.max(0, st.chat.length - st.renderCount);
+  lastShownT = 0;
+  const view = st.chat.filter(visible);
+  const start = Math.max(0, view.length - st.renderCount);
   if (start > 0) {
     const more = el('button', 'show-earlier', `Show earlier messages (${start})`);
     more.onclick = () => { st.renderCount += RENDER_PAGE; renderChat(true); };
     list.append(more);
   }
-  for (let i = start; i < st.chat.length; i++) appendMessage(st.chat[i], false);
-  $('chatEmpty').classList.toggle('hidden', st.chat.length > 0);
+  for (let i = start; i < view.length; i++) appendMessage(view[i], false);
+  $('chatEmpty').classList.toggle('hidden', view.length > 0);
+  $('chatEmpty').innerHTML = st.chatGroup ? 'No messages yet.<br />Say hi 👋' : 'Your chat with friends<br />appears when they join.';
   list.scrollTop = keepScroll ? list.scrollHeight - fromBottom : list.scrollHeight;
 }
 
@@ -847,11 +957,13 @@ function notifyMessage(m) {
 }
 
 function clearChat() {
-  if (!st.chat.length) return;
-  if (!confirm('Delete the chat history on this computer?\n\nReceived files stay on disk. Others keep their history, and it may sync back on your next call.')) return;
-  st.chat = [];
-  st.chatIds.clear();
-  try { localStorage.removeItem(CHAT_KEY); } catch {}
+  const gone = st.chat.filter(visible);
+  if (!gone.length) return;
+  const who = $('chatWith').textContent;
+  if (!confirm(`Delete this chat${who ? ` (${who})` : ''} on this computer?\n\nYour other chats stay. Received files stay on disk. Others keep their history, and it may sync back on your next call.`)) return;
+  const ids = new Set(gone.map((m) => m.id));
+  st.chat = st.chat.filter((m) => !ids.has(m.id));
+  st.chatIds = new Set(st.chat.map((m) => m.id));
   writeChat();
   renderChat();
 }
@@ -859,10 +971,11 @@ function clearChat() {
 function sendChat() {
   const input = $('chatInput');
   const text = input.value.trim();
-  if (!text || !openPeers().length) return;
-  const msg = { id: uuid(), a: st.clientId, n: st.settings.username, t: Date.now(), x: text };
-  broadcast({ type: 'chat', msg });
-  mergeMessages([msg]);
+  const g = currentGroup();
+  if (!text || !g) return;
+  const msg = { id: uuid(), g, a: st.clientId, n: st.settings.username, t: Date.now(), x: text };
+  sendTo(peersOf(msg), { type: 'chat', msg });
+  mergeMessages([msg], true);
   input.value = '';
   autosizeChatInput();
   $('chatList').scrollTop = $('chatList').scrollHeight;
@@ -939,4 +1052,4 @@ $('avatarRemove').onclick = () => { st.avatar = null; saveJSON(AVATAR_KEY, null)
 $('username').addEventListener('input', () => { if (!st.avatar) showOwnAvatar(); });
 
 window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); writeChat(); } });
-loadChat().then(() => renderChat());
+loadChat().then(() => resetChatSession());
