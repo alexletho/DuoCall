@@ -46,11 +46,12 @@ function electronPath() {
 }
 
 // The real app with its own data folder. Returns { app, win, userData }.
-async function launchApp({ userData = tmpDir('app'), env = {}, args = [] } = {}) {
+// fakeMedia: fake camera / mic / screen (default). Off = the real screen is captured.
+async function launchApp({ userData = tmpDir('app'), env = {}, args = [], fakeMedia = true } = {}) {
   const extra = process.platform === 'linux' ? ['--no-sandbox', '--gtk-version=3'] : [];
   const app = await _electron.launch({
     executablePath: electronPath(),
-    args: [CLIENT, ...extra, '--no-proxy-server', ...MEDIA_FLAGS, ...args],
+    args: [CLIENT, ...extra, '--no-proxy-server', ...(fakeMedia ? MEDIA_FLAGS : MEDIA_FLAGS.slice(2)), ...args],
     env: { ...cleanEnv(), DUOCALL_USER_DATA: userData, ...env },
   });
   const win = await app.firstWindow();

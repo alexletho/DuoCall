@@ -465,6 +465,26 @@ ipcMain.handle('ptt-global', async (_e, code) => {
   return { ok: true, wayland: process.env.XDG_SESSION_TYPE === 'wayland' };
 });
 
+// Connection details (I): CPU and memory of every DuoCall process. CPU is "% of one core since the
+// last call" (like Activity Monitor), memory is the working set.
+ipcMain.handle('app-metrics', () => {
+  let cpu = 0, mem = 0, fair = 0, fairOk = process.platform === 'linux';
+  const parts = {};
+  for (const m of app.getAppMetrics()) {
+    // Linux: PSS splits memory shared between processes fairly (the plain sum counts it twice)
+    if (fairOk) {
+      try { fair += Number(/Pss:\s+(\d+)/.exec(fs.readFileSync(`/proc/${m.pid}/smaps_rollup`, 'utf8'))[1]); } catch { fairOk = false; }
+    }
+    const kind = m.type === 'Browser' ? 'app' : m.type === 'Tab' || m.type === 'Renderer' ? 'page' : m.type === 'GPU' ? 'GPU'
+      : /audio/i.test(m.serviceName || '') ? 'audio' : /network/i.test(m.serviceName || '') ? 'network'
+      : /video capture/i.test(m.serviceName || '') ? 'capture' : 'other';
+    cpu += m.cpu.percentCPUUsage;
+    mem += m.memory.workingSetSize;
+    parts[kind] = (parts[kind] || 0) + m.cpu.percentCPUUsage;
+  }
+  return { cpu, memMB: (fairOk ? fair : mem) / 1024, memExact: fairOk, cores: os.cpus().length, parts };
+});
+
 // Settings → Storage: how much the received files take, and a button to open the folder.
 ipcMain.handle('att-usage', () => {
   let total = 0;

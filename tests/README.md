@@ -34,3 +34,4 @@ touch your real chat history, files or settings.
 | history-migration | history from old versions split per friend |
 | devices-viewer | mic / camera / speaker choice (found again by name), mic test, picture viewer |
 | global-ptt | push to talk while DuoCall is minimized (needs X11 on Linux) |
+| stats-perf | connection details panel; prints CPU / memory for voice, camera, screen sharing to 1 and 2 friends |

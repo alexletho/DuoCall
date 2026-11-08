@@ -16,8 +16,10 @@ SIGNAL=$!
 trap 'kill $SERVE $SIGNAL 2>/dev/null' EXIT INT TERM
 sleep 1
 
-WRAP=""
-if [ "$(uname)" = "Linux" ] && [ -z "$DISPLAY" ]; then WRAP="xvfb-run -a"; fi
+# app tests need a screen: on Linux without one, use a virtual 1080p screen
+run() {
+  if [ "$(uname)" = "Linux" ] && [ -z "$DISPLAY" ]; then xvfb-run -a -s "-screen 0 1920x1080x24" "$@"; else "$@"; fi
+}
 
 passed=0; failed=0; failures=""
 for t in *.test.js; do
@@ -25,7 +27,7 @@ for t in *.test.js; do
   name=${t%.test.js}
   printf '%-28s ' "$name"
   start=$(date +%s)
-  if $WRAP node "$t" > "out/$name.log" 2>&1; then
+  if run node "$t" > "out/$name.log" 2>&1; then
     passed=$((passed + 1)); echo "ok   ($(( $(date +%s) - start )) s)"
   else
     failed=$((failed + 1)); failures="$failures $name"; echo "FAIL ($(( $(date +%s) - start )) s) — see tests/out/$name.log"

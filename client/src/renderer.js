@@ -1534,36 +1534,47 @@ function stageActivity() {
 }
 
 // ---------------------------------------------------------------- stats overlay
-function fmtRtp(r, prev, codecs, label) {
-  if (!r) return `${label}: —`;
+// Connection details (I): a compact card — this computer's CPU / memory, then one block per
+// friend (ping, path, and one line per stream). Full details sit in each line's tooltip.
+const HW_ENC = /VideoToolbox|VAAPI|MediaFoundation|MediaCodec|V4L2|NVENC|QSV|External|Hardware/i;
+
+// One stream → { text, title, warn } or null when there's nothing yet.
+function fmtRtp(r, prev, codecs) {
+  if (!r) return null;
   const dt = prev ? (r.timestamp - prev.timestamp) / 1000 : 0;
   const bytes = r.bytesReceived ?? r.bytesSent ?? 0;
   const prevBytes = prev ? (prev.bytesReceived ?? prev.bytesSent ?? 0) : 0;
+  const rate = dt > 0 ? (bytes - prevBytes) * 8 / dt : null;
   if (r.kind === 'audio') {
-    let s = `${label}: ${dt > 0 ? Math.round((bytes - prevBytes) * 8 / dt / 1000) : '…'} kbit/s`;
+    const parts = [rate == null ? '…' : `${Math.round(rate / 1000)} kb/s`];
+    let warn = false;
     if (r.packetsReceived != null && prev) {
       const got = r.packetsReceived - prev.packetsReceived;
       const lost = (r.packetsLost ?? 0) - (prev.packetsLost ?? 0);
-      if (got + lost > 0) s += ` · lost ${((100 * lost) / (got + lost)).toFixed(1)}%`;
+      const lossPct = got + lost > 0 ? (100 * lost) / (got + lost) : 0;
+      if (lossPct >= 0.5) { parts.push(`${lossPct.toFixed(lossPct < 10 ? 1 : 0)}% lost`); warn = lossPct >= 3; }
       const samples = r.totalSamplesReceived - prev.totalSamplesReceived;
       const concealed = (r.concealedSamples ?? 0) - (prev.concealedSamples ?? 0);
-      if (samples > 0) s += ` · concealed ${Math.round((100 * concealed) / samples)}%`;
+      const cPct = samples > 0 ? Math.round((100 * concealed) / samples) : 0;
+      if (cPct >= 2) { parts.push(`${cPct}% patched`); warn = warn || cPct >= 10; }
     }
-    return s;
+    return { text: parts.join(' · '), title: 'Audio: bitrate, lost packets, and how much had to be patched over', warn };
   }
-  const mbps = dt > 0 ? ((bytes - prevBytes) * 8 / dt / 1e6).toFixed(1) : '…';
-  const res = r.frameWidth ? `${r.frameWidth}×${r.frameHeight}` : '—';
-  const fps = r.framesPerSecond != null ? Math.round(r.framesPerSecond) : '—';
-  const codec = codecs.get(r.codecId)?.replace('video/', '') || '';
-  let s = `${label}: ${res} @ ${fps} fps · ${mbps} Mbit/s ${codec}`;
-  if (r.qualityLimitationReason && r.qualityLimitationReason !== 'none') s += ` · limited by ${r.qualityLimitationReason}`;
-  if (r.encoderImplementation) s += ` · ${r.encoderImplementation}`;
-  if (r.decoderImplementation) s += ` · ${r.decoderImplementation}`;
-  return s;
+  const codec = codecs.get(r.codecId)?.replace(/^(video|audio)\//, '') || '';
+  const impl = r.encoderImplementation || r.decoderImplementation || '';
+  const parts = [
+    r.frameHeight ? `${r.frameHeight}p` : '…',
+    r.framesPerSecond != null ? `${Math.round(r.framesPerSecond)} fps` : '… fps',
+    rate == null ? '…' : `${(rate / 1e6).toFixed(1)} Mb/s`,
+    codec + (impl && HW_ENC.test(impl) ? ' hw' : ''),
+  ];
+  const limit = r.qualityLimitationReason && r.qualityLimitationReason !== 'none' ? r.qualityLimitationReason : null;
+  if (limit) parts.push(`⚠ ${limit === 'bandwidth' ? 'network' : limit}`);
+  const title = `${r.frameWidth || '?'}×${r.frameHeight || '?'} · ${codec}${impl ? ' · ' + impl : ''}${limit ? ' · limited by ' + limit : ''}`;
+  return { text: parts.filter(Boolean).join(' · '), title, warn: !!limit };
 }
 
 async function peerStats(p) {
-  const lines = [];
   const all = await p.pc.getStats();
   const codecs = new Map();
   let pair = null;
@@ -1580,43 +1591,78 @@ async function peerStats(p) {
   };
   const scr = p.transceiver(SLOT.SCREEN);
   const cam = p.transceiver(SLOT.CAM);
-  const sa = p.transceiver(SLOT.SCREEN_AUDIO);
-  if (p.remote.screen) lines.push(fmtRtp(...(await pick(scr.receiver, 'inbound-rtp', 'in-scr')), codecs, '  screen ←'));
-  if (p.remote.screenAudio) lines.push(fmtRtp(...(await pick(sa.receiver, 'inbound-rtp', 'in-sa')), codecs, '  screen sound ←'));
-  lines.push(fmtRtp(...(await pick(p.transceiver(SLOT.AUDIO).receiver, 'inbound-rtp', 'in-voice')), codecs, '  voice ←'));
-  if (p.remote.cam) lines.push(fmtRtp(...(await pick(cam.receiver, 'inbound-rtp', 'in-cam')), codecs, '  camera ←'));
-  if (st.local.screen) lines.push(fmtRtp(...(await pick(scr.sender, 'outbound-rtp', 'out-scr')), codecs, '  your screen →'));
-  let head = p.name;
+  const lines = [];
+  const add = async (label, getter, type, key) => {
+    const v = fmtRtp(...(await pick(getter, type, key)), codecs);
+    if (v) lines.push({ label, ...v });
+  };
+  await add('voice', p.transceiver(SLOT.AUDIO).receiver, 'inbound-rtp', 'in-voice');
+  if (p.remote.screen) await add('screen', scr.receiver, 'inbound-rtp', 'in-scr');
+  if (p.remote.screenAudio) await add('screen sound', p.transceiver(SLOT.SCREEN_AUDIO).receiver, 'inbound-rtp', 'in-sa');
+  if (p.remote.cam) await add('camera', cam.receiver, 'inbound-rtp', 'in-cam');
+  if (st.local.screen) await add('you send', scr.sender, 'outbound-rtp', 'out-scr');
+  if (st.local.cam) await add('your cam', cam.sender, 'outbound-rtp', 'out-cam');
+  const head = [];
   if (pair) {
     const local = all.get(pair.localCandidateId);
     const remote = all.get(pair.remoteCandidateId);
     const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
-    const rtt = pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) + ' ms' : '—';
-    const bwe = pair.availableOutgoingBitrate ? (pair.availableOutgoingBitrate / 1e6).toFixed(1) + ' Mbit/s' : '—';
-    head += ` — ping ${rtt} · ${relay ? 'via TURN' : 'direct'} · upload up to ${bwe}`;
+    if (pair.currentRoundTripTime != null) head.push({ text: `${Math.round(pair.currentRoundTripTime * 1000)} ms`, title: 'Ping (round trip)' });
+    head.push({ text: relay ? 'via TURN' : 'direct', title: relay ? 'Goes through your TURN server' : 'Straight between you, no server in between' });
+    if (pair.availableOutgoingBitrate) head.push({ text: `↑ ${(pair.availableOutgoingBitrate / 1e6).toFixed(1)} Mb/s`, title: 'Upload WebRTC thinks you can use towards this friend' });
   }
-  const code = await safetyCode(p);
-  if (code) lines.push(`  safety code: ${code}`);
-  return [head, ...lines];
+  return { name: p.name, head, lines };
 }
+
+const chip = (text, title, cls = '') => { const e = el('span', 'st-chip' + (cls ? ' ' + cls : ''), text); if (title) e.title = title; return e; };
 
 async function updateStats() {
   const box = $('stats');
   if (box.classList.contains('hidden')) return;
-  const lines = [];
+  const rows = [];
+  // this computer
+  const me = el('div', 'st-block');
+  const head = el('div', 'st-head');
+  head.append(el('b', null, 'This computer'));
+  const m = await window.duocall?.appMetrics?.().catch(() => null);
+  if (m) {
+    const cpu = Math.round(m.cpu);
+    head.append(chip(`CPU ${cpu}%`, `All DuoCall processes, in % of one CPU core (this computer has ${m.cores}). 100% = one core fully busy.`, cpu > 150 ? 'warn' : ''),
+      chip(`RAM ${m.memExact ? '' : '≤ '}${Math.round(m.memMB)} MB`, m.memExact ? 'Memory used by all DuoCall processes'
+        : 'Memory of all DuoCall processes added up — memory they share is counted more than once, so the real use is lower'));
+    const parts = Object.entries(m.parts).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${Math.round(v)}`);
+    me.append(head);
+    if (parts.length) me.append(el('div', 'st-sub', parts.join(' · ')));
+  } else {
+    head.append(chip('CPU / RAM: in the app only', 'The browser version cannot see its own CPU use'));
+    me.append(head);
+  }
+  rows.push(me);
+  // friends
   for (const p of st.peers.values()) {
-    if (p.pc && p.connected) lines.push(...(await peerStats(p)));
+    if (!p.pc || !p.connected) continue;
+    const s = await peerStats(p);
+    const b = el('div', 'st-block');
+    const h = el('div', 'st-head');
+    h.append(el('b', null, s.name), ...s.head.map((x) => chip(x.text, x.title)));
+    b.append(h);
+    for (const l of s.lines) {
+      const line = el('div', 'st-line' + (l.warn ? ' warn' : ''));
+      line.title = l.title;
+      line.append(el('span', 'st-k', l.label), el('span', 'st-v', l.text));
+      b.append(line);
+    }
+    rows.push(b);
   }
-  if (st.local.screen?.getAudioTracks().length && st.pwShare) {
-    lines.push('Computer sound: captured without DuoCall (PipeWire) — friends never hear themselves');
-  }
-  if (st.echoBypassed && st.local.screen) lines.push('Computer sound: the call is not in it (OS excludes DuoCall) — sent as is');
-  if (st.echo && st.echoStat) {
-    const e = st.echoStat;
-    lines.push(e.delayMs == null ? 'Call in your shared sound: not detected yet'
-      : `Call removed from your shared sound (delay ${e.delayMs} ms${e.gated ? ', muted — nothing else playing' : ''})`);
-  }
-  box.textContent = lines.join('\n') || 'Nobody here yet';
+  // shared sound
+  let sound = null;
+  if (st.local.screen?.getAudioTracks().length && st.pwShare) sound = 'shared sound: PipeWire, call left out';
+  else if (st.echoBypassed && st.local.screen) sound = 'shared sound: the system already leaves the call out';
+  else if (st.echo && st.echoStat) sound = st.echoStat.delayMs == null ? 'shared sound: looking for the call in it…'
+    : `shared sound: call removed (${st.echoStat.delayMs} ms)${st.echoStat.gated ? ', muted' : ''}`;
+  if (sound) rows.push(el('div', 'st-note', sound));
+  if (rows.length === 1) rows.push(el('div', 'st-note', 'Nobody here yet'));
+  box.replaceChildren(...rows);
 }
 
 // ---------------------------------------------------------------- join / leave
