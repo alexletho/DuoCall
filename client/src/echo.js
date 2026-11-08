@@ -59,7 +59,9 @@ class FFT {
 }
 
 class EchoRemoverGraph {
-  static async create(captureTrack, { enabled = true, onStat } = {}) {
+  // onNoEcho: called once if, after ~20 s of conversation, the call was never found in the
+  // captured sound (e.g. the OS already excludes DuoCall) — the caller can then drop the graph.
+  static async create(captureTrack, { enabled = true, onStat, onNoEcho } = {}) {
     const g = new EchoRemoverGraph();
     const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     g.ctx = ctx;
@@ -82,6 +84,8 @@ class EchoRemoverGraph {
     g.track = dest.stream.getAudioTracks()[0];
     g.refs = new Map(); // key -> { stream, src, gain }
     g.onStat = onStat;
+    g.onNoEcho = onNoEcho;
+    g.talkWindows = 0;
     g.fft = new FFT(ECHO_FFT);
     g.bufRef = new Float32Array(ECHO_WIN);
     g.bufCap = new Float32Array(ECHO_WIN);
@@ -155,6 +159,8 @@ class EchoRemoverGraph {
     let refEnergy = 0;
     for (let i = 0; i < ECHO_WIN; i++) refEnergy += this.bufRef[i] * this.bufRef[i];
     if (refEnergy / ECHO_WIN < 1e-6) return; // nobody talked — nothing to learn from
+    this.talkWindows++;
+    if (this.delay == null && this.candidate == null && this.talkWindows === 20) this.onNoEcho?.();
 
     const M = ECHO_FFT;
     const cr = new Float64Array(M), ci = new Float64Array(M);

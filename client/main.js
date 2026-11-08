@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, desktopCapturer, session, systemPreferences, clipboard, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -7,14 +7,33 @@ const { createSignalingServer } = require('./signaling');
 const { mapPort } = require('./upnp');
 const { PipeWireShare } = require('./pipewire-share');
 
-// Linux/Wayland: capture screens & windows through PipeWire + xdg-desktop-portal.
+// App-level settings that must be known before Chromium starts (userData/config.json).
+const configFile = path.join(app.getPath('userData'), 'config.json');
+function readConfig() {
+  try { return JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { return {}; }
+}
+function writeConfig(patch) {
+  const next = { ...readConfig(), ...patch };
+  try { fs.mkdirSync(path.dirname(configFile), { recursive: true }); fs.writeFileSync(configFile, JSON.stringify(next, null, 2)); } catch {}
+  return next;
+}
+const config = readConfig();
+
 if (process.platform === 'darwin') {
   // System audio for screen sharing: CoreAudio taps (macOS 14.2+), ScreenCaptureKit fallback (13+).
   app.commandLine.appendSwitch('enable-features',
     'MacCatapLoopbackAudioForScreenShare,MacLoopbackAudioForScreenShare,MacSckSystemAudioLoopbackOverride');
 }
 if (process.platform === 'linux') {
-  app.commandLine.appendSwitch('enable-features', 'WebRTCPipeWireCapturer');
+  // Linux/Wayland: capture screens & windows through PipeWire + xdg-desktop-portal.
+  const features = ['WebRTCPipeWireCapturer'];
+  if (config.hwVideo) {
+    // Opt-in (Advanced): encode/decode video on the GPU via VA-API. Chromium falls back to
+    // software if the driver can't do it; the stats overlay shows which encoder is in use.
+    features.push('AcceleratedVideoEncoder', 'VaapiVideoEncoder', 'AcceleratedVideoDecodeLinuxGL', 'VaapiVideoDecodeLinuxGL');
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  }
+  app.commandLine.appendSwitch('enable-features', features.join(','));
   // Electron 36 may pick GTK 4 while system libs (input methods, appindicator) load GTK 3,
   // which aborts with "GTK 2/3 symbols detected" (seen on Linux Mint). Force GTK 3.
   app.commandLine.appendSwitch('gtk-version', '3');
@@ -25,10 +44,20 @@ let sourceCache = new Map();   // id -> DesktopCapturerSource
 let pendingSourceId = null;    // source picked in our UI, consumed by getDisplayMedia
 let pendingAudio = false;      // also capture system audio
 
+// Restore the last window size/position if it is still on a connected display.
+function savedBounds() {
+  const b = config.bounds;
+  if (!b || !(b.width > 200) || !(b.height > 200)) return { width: 1280, height: 800 };
+  const visible = screen.getAllDisplays().some((d) => {
+    const a = d.workArea;
+    return b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y < a.y + a.height - 80 && b.y + b.height > a.y;
+  });
+  return visible ? b : { width: b.width, height: b.height };
+}
+
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...savedBounds(),
     minWidth: 720,
     minHeight: 480,
     backgroundColor: '#111214',
@@ -39,8 +68,21 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false, // keep encoding at full fps when window is hidden
+      spellcheck: false,           // no dictionary downloads / extra memory
     },
   });
+  if (config.maximized) win.maximize();
+  let boundsTimer = null;
+  const rememberBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(() => {
+      if (!win || win.isDestroyed()) return;
+      const maximized = win.isMaximized();
+      writeConfig(maximized ? { maximized } : { maximized, bounds: win.getBounds() });
+    }, 500);
+  };
+  win.on('resize', rememberBounds);
+  win.on('move', rememberBounds);
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
   // Links from chat open in the normal browser, never inside the app.
@@ -221,6 +263,88 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
+
+ipcMain.handle('config-get', () => ({ ...readConfig(), platform: process.platform }));
+ipcMain.handle('config-set', (_e, patch) => {
+  const allowed = {};
+  if (patch && typeof patch.hwVideo === 'boolean') allowed.hwVideo = patch.hwVideo;
+  return writeConfig(allowed);
+});
+
+// Unread chat messages: badge on the dock/taskbar icon + window title.
+ipcMain.handle('set-unread', (_e, n) => {
+  n = Math.max(0, Math.min(999, Number(n) || 0));
+  try { app.setBadgeCount(n); } catch {}
+  if (win && !win.isDestroyed()) win.setTitle(n ? `(${n}) DuoCall` : 'DuoCall');
+});
+ipcMain.handle('focus-window', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
+
+// ---------------------------------------------------------------- chat attachments
+// Received files go to <userData>/attachments/<message id>/<name>. Files you send are read
+// from where you picked them. The renderer streams chunks in/out through these handlers.
+const ATT_MAX = 200 * 1024 * 1024;
+const attDir = () => path.join(app.getPath('userData'), 'attachments');
+const writing = new Map(); // id -> { fd, file, size }
+const safeId = (id) => /^[\w-]{8,64}$/.test(String(id));
+const safeName = (name) => (String(name).replace(/[\/\\:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 160) || 'file');
+
+ipcMain.handle('att-begin', (_e, id, name) => {
+  if (!safeId(id)) throw new Error('bad id');
+  const dir = path.join(attDir(), id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, safeName(name));
+  const old = writing.get(id);
+  if (old) { try { fs.closeSync(old.fd); } catch {} }
+  writing.set(id, { fd: fs.openSync(file, 'w'), file, size: 0 });
+  return file;
+});
+ipcMain.handle('att-write', (_e, id, chunk) => {
+  const w = writing.get(id);
+  if (!w) throw new Error('not open');
+  const buf = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  if (w.size + buf.length > ATT_MAX) throw new Error('too big');
+  fs.writeSync(w.fd, buf);
+  w.size += buf.length;
+  return w.size;
+});
+ipcMain.handle('att-end', (_e, id) => {
+  const w = writing.get(id);
+  if (!w) throw new Error('not open');
+  fs.closeSync(w.fd);
+  writing.delete(id);
+  return w.file;
+});
+ipcMain.handle('att-abort', (_e, id) => {
+  const w = writing.get(id);
+  writing.delete(id);
+  if (w) {
+    try { fs.closeSync(w.fd); } catch {}
+    try { fs.rmSync(path.dirname(w.file), { recursive: true, force: true }); } catch {}
+  }
+});
+ipcMain.handle('att-save', (_e, id, name, data) => { // small things like pasted screenshots
+  if (!safeId(id)) throw new Error('bad id');
+  const dir = path.join(attDir(), id);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, safeName(name));
+  fs.writeFileSync(file, Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+  return file;
+});
+ipcMain.handle('att-info', (_e, file) => {
+  try { const s = fs.statSync(file); return { exists: s.isFile(), size: s.size }; } catch { return { exists: false, size: 0 }; }
+});
+ipcMain.handle('att-read', async (_e, file, offset, length) => {
+  const fh = await fs.promises.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(Math.min(length, 4 * 1024 * 1024));
+    const { bytesRead } = await fh.read(buf, 0, buf.length, offset);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+});
+ipcMain.handle('att-open', (_e, file) => shell.openPath(String(file)));
+ipcMain.handle('att-show', (_e, file) => shell.showItemInFolder(String(file)));
 
 // Noise suppression models (wasm) — fetch() can't read file:// URLs, so the renderer asks here.
 ipcMain.handle('read-asset', (_e, name) => {

@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('duocall', {
   platform: process.platform,
@@ -7,13 +7,28 @@ contextBridge.exposeInMainWorld('duocall', {
   version: () => ipcRenderer.invoke('version'),
   readAsset: (name) => ipcRenderer.invoke('read-asset', name),
   chatLoad: () => ipcRenderer.invoke('chat-load'),
+  chatSave: (list) => ipcRenderer.invoke('chat-save', list),
   screenAccess: () => ipcRenderer.invoke('screen-access'),
   openScreenSettings: () => ipcRenderer.invoke('open-screen-settings'),
   relaunch: () => ipcRenderer.invoke('relaunch'),
   pwShareStart: () => ipcRenderer.invoke('pw-share-start'),
   pwShareStop: () => ipcRenderer.invoke('pw-share-stop'),
-  chatSave: (list) => ipcRenderer.invoke('chat-save', list),
   hostStart: () => ipcRenderer.invoke('host-start'),
   hostStop: () => ipcRenderer.invoke('host-stop'),
   copy: (text) => ipcRenderer.invoke('copy', text),
+  configGet: () => ipcRenderer.invoke('config-get'),
+  configSet: (patch) => ipcRenderer.invoke('config-set', patch),
+  setUnread: (n) => ipcRenderer.invoke('set-unread', n),
+  focusWindow: () => ipcRenderer.invoke('focus-window'),
+  // attachments
+  pathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch { return null; } },
+  attBegin: (id, name) => ipcRenderer.invoke('att-begin', id, name),
+  attWrite: (id, chunk) => ipcRenderer.invoke('att-write', id, chunk),
+  attEnd: (id) => ipcRenderer.invoke('att-end', id),
+  attAbort: (id) => ipcRenderer.invoke('att-abort', id),
+  attSave: (id, name, data) => ipcRenderer.invoke('att-save', id, name, data),
+  attInfo: (file) => ipcRenderer.invoke('att-info', file),
+  attRead: (file, offset, length) => ipcRenderer.invoke('att-read', file, offset, length),
+  attOpen: (file) => ipcRenderer.invoke('att-open', file),
+  attShow: (file) => ipcRenderer.invoke('att-show', file),
 });

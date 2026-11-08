@@ -4,10 +4,11 @@
 // would hear themselves; subtracting it afterwards is unreliable on PipeWire (its adaptive
 // resampling jitters the path). PipeWire can link one stream to several places, so instead:
 //   - create a virtual source "DuoCall-share" (shows up as an input device),
-//   - every 0.7 s, link the output ports of every playback stream that is NOT DuoCall to it.
+//   - whenever a new playback stream appears (pactl subscribe; plus a slow safety poll), link
+//     the output ports of every playback stream that is NOT DuoCall to it.
 // Apps keep playing to the speakers exactly as before (no added latency); the capture simply
 // never contains the call. Needs pactl, pw-dump and pw-link (standard on PipeWire desktops).
-const { execFile } = require('child_process');
+const { execFile, spawn } = require('child_process');
 
 const NODE_NAME = 'duocall_share';
 const LABEL = 'DuoCall-share';
@@ -64,20 +65,34 @@ class PipeWireShare {
       'channel_map=front-left,front-right', `sink_properties=device.description=${LABEL}`]);
     this.moduleId = id.trim();
     await this.sync();
-    this.timer = setInterval(() => this.sync().catch((e) => this.log('pipewire sync failed', e.message)), 700);
+    const kick = () => {
+      clearTimeout(this.kickTimer);
+      this.kickTimer = setTimeout(() => this.sync().catch((e) => this.log('pipewire sync failed', e.message)), 120);
+    };
+    // React to new/changed playback streams right away instead of polling pw-dump constantly.
+    try {
+      this.sub = spawn('pactl', ['subscribe'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      this.sub.stdout.on('data', (d) => { if (/sink-input/.test(String(d))) kick(); });
+      this.sub.on('error', () => {});
+    } catch {}
+    this.timer = setInterval(kick, 3000); // safety net
     return { label: LABEL };
   }
 
   async stop() {
     clearInterval(this.timer);
+    clearTimeout(this.kickTimer);
     this.timer = null;
+    try { this.sub?.kill(); } catch {}
+    this.sub = null;
     if (this.moduleId) await run('pactl', ['unload-module', this.moduleId]).catch(() => {});
     this.moduleId = null;
   }
 
   async sync() {
-    if (this.busy) return;
+    if (this.busy) { this.again = true; return; }
     this.busy = true;
+    this.again = false;
     try {
       const objs = JSON.parse(await run('pw-dump', []));
       const nodes = new Map();
@@ -109,6 +124,7 @@ class PipeWireShare {
       }
     } finally {
       this.busy = false;
+      if (this.again && this.moduleId) setTimeout(() => this.sync().catch(() => {}), 50);
     }
   }
 }

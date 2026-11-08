@@ -47,6 +47,7 @@ const ICON_PATHS = {
   send: '<path d="M21 3L10.5 13.5"/><path d="M21 3l-6.5 18-4-7.5L3 9.5z"/>',
   close: '<path d="M18 6L6 18M6 6l12 12"/>',
   trash: '<path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  clip: '<path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/>',
 };
 function iconSvg(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name] || ''}</svg>`;
@@ -259,17 +260,24 @@ function replaceOnAll(slot, track) {
   return Promise.all([...st.peers.values()].map((p) => p.transceiver(slot)?.sender.replaceTrack(track)));
 }
 
-function applyCodecPreference(p) {
-  const pref = st.settings.codec;
-  if (!pref || pref === 'auto' || !RTCRtpReceiver.getCapabilities) return;
-  const caps = RTCRtpReceiver.getCapabilities('video');
-  if (!caps) return;
-  const first = caps.codecs.filter((c) => c.mimeType.toLowerCase() === pref.toLowerCase());
-  if (!first.length) { console.warn('codec not supported', pref); return; }
-  const rest = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== pref.toLowerCase());
-  for (const slot of [SLOT.CAM, SLOT.SCREEN]) {
-    try { p.transceiver(slot).setCodecPreferences([...first, ...rest]); } catch (e) { console.warn(e); }
-  }
+// Video codec: chosen by the *sender* per encoding (RTCRtpEncodingParameters.codec), so each
+// person's setting decides how their own video is compressed, whatever the others prefer.
+// Automatic = H.264: hardware VideoToolbox on macOS, VA-API on Linux when enabled, and even
+// in software OpenH264 needs about half the CPU of libvpx VP8 for screen sharing (measured
+// 13% vs 24% of a core for 1080p60 moving content).
+function preferredCodec() {
+  const c = st.settings?.codec;
+  return c && c !== 'auto' ? c : 'video/H264';
+}
+
+function applyCodecPreference() { /* kept for callers; selection happens in setEncoding */ }
+
+function pickCodec(params) {
+  const want = preferredCodec().toLowerCase();
+  const list = (params.codecs || []).filter((c) => c.mimeType.toLowerCase() === want);
+  // H.264: prefer constrained-baseline packetization-mode=1 (widest hardware support)
+  return list.find((c) => /packetization-mode=1/.test(c.sdpFmtpLine || '') && /42e01f/.test(c.sdpFmtpLine || '')) ||
+    list.find((c) => /packetization-mode=1/.test(c.sdpFmtpLine || '')) || list[0] || null;
 }
 
 // Screen audio is music/games, not voice: stereo Opus with a high bitrate on the second audio
@@ -330,11 +338,15 @@ function applySenderParams() {
   return paramsChain;
 }
 
-async function setEncoding(sender, patch, extra) {
+async function setEncoding(sender, patch, extra, withCodec) {
   try {
     const params = sender.getParameters();
     if (!params.encodings || !params.encodings.length) return;
     Object.assign(params.encodings[0], patch);
+    if (withCodec) {
+      const codec = pickCodec(params);
+      if (codec) params.encodings[0].codec = codec;
+    }
     if (extra) Object.assign(params, extra);
     await sender.setParameters(params);
   } catch (e) {
@@ -356,10 +368,10 @@ async function doApplySenderParams() {
     if (scr) {
       await setEncoding(scr.sender,
         { maxBitrate: q.kbps * 1000, maxFramerate: q.fps, scaleResolutionDownBy: 1, priority: 'medium', networkPriority: 'medium' },
-        { degradationPreference: q.fps >= 60 ? 'maintain-framerate' : 'maintain-resolution' });
+        { degradationPreference: q.fps >= 60 ? 'maintain-framerate' : 'maintain-resolution' }, true);
     }
     const cam = p.transceiver(SLOT.CAM);
-    if (cam) await setEncoding(cam.sender, { maxBitrate: 1500 * 1000, priority: 'low', networkPriority: 'low' });
+    if (cam) await setEncoding(cam.sender, { maxBitrate: 1500 * 1000, priority: 'low', networkPriority: 'low' }, null, true);
   }
 }
 
@@ -394,7 +406,21 @@ function updatePeerCard(p) {
   const r = p.remote;
   d.nameEl.textContent = p.connected ? p.name : (r.name ? r.name + ' · connecting…' : 'Connecting…');
   d.flags.textContent = (p.connected && !r.mic ? ' 🔇' : '') + (r.screen ? ' 🖥' : '');
-  d.avatar.textContent = r.name ? r.name.trim()[0].toUpperCase() : '?';
+  if (p.avatar) {
+    if (d.avatar.dataset.src !== p.avatar) {
+      d.avatar.dataset.src = p.avatar;
+      d.avatar.textContent = '';
+      const img = el('img');
+      img.src = p.avatar;
+      img.alt = '';
+      d.avatar.append(img);
+    }
+    d.avatar.classList.add('has-img');
+  } else {
+    d.avatar.textContent = r.name ? r.name.trim()[0].toUpperCase() : '?';
+    delete d.avatar.dataset.src;
+    d.avatar.classList.remove('has-img');
+  }
   const showCam = p.connected && r.cam;
   d.cam.classList.toggle('hidden', !showCam);
   d.avatar.classList.toggle('hidden', showCam);
@@ -475,10 +501,15 @@ function updateLayout() {
   $('screenVolumeWrap').classList.toggle('hidden', !sharers.some((p) => p.remote.screenAudio));
 
   const canChat = peers.some((p) => p.dc?.readyState === 'open');
+  $('btnAttach').disabled = !canChat;
   $('chatInput').disabled = !canChat;
-  $('chatInput').placeholder = canChat ? 'Message… (Enter to send)' : 'You can chat once a friend joins';
+  $('chatInput').placeholder = canChat ? 'Message…' : 'Chat opens when a friend joins';
   $('chatBadge').textContent = st.unread > 99 ? '99+' : String(st.unread);
   $('chatBadge').classList.toggle('hidden', !st.unread);
+  if (st.unread !== st.shownUnread) {
+    st.shownUnread = st.unread;
+    window.duocall?.setUnread(st.unread);
+  }
 }
 
 // Highlight whoever is speaking.
@@ -964,7 +995,9 @@ async function processScreenAudio(raw) {
     st.echo = await EchoRemoverGraph.create(raw, {
       enabled: $('screenAec').checked,
       onStat: (s) => { st.echoStat = s; },
+      onNoEcho: () => bypassEcho(),
     });
+    st.echoBypassed = false;
     refreshEchoRefs();
     return st.echo.track;
   } catch (e) {
@@ -977,6 +1010,17 @@ async function processScreenAudio(raw) {
 function stopPwShare() {
   if (st.pwShare && isElectron) window.duocall.pwShareStop().catch(() => {});
   st.pwShare = false;
+}
+
+// The OS already keeps DuoCall out of the captured sound (typical on macOS): send the raw
+// sound and stop spending CPU on the remover.
+async function bypassEcho() {
+  const raw = st.local.screen?.getAudioTracks()[0];
+  if (!st.echo || !raw) return;
+  st.local.screenAudio = raw;
+  await replaceOnAll(SLOT.SCREEN_AUDIO, raw);
+  closeEcho();
+  st.echoBypassed = true;
 }
 
 function closeEcho() {
@@ -1087,209 +1131,6 @@ function pickSource() {
     render();
     modal.classList.remove('hidden');
   });
-}
-
-// ---------------------------------------------------------------- chat (persistent + synced)
-// A message: { id, a: author clientId, n: author name, t: timestamp ms, x: text }
-// In the app the history is a file (see main.js); in a plain browser — localStorage.
-async function loadChat() {
-  let list = null;
-  if (window.duocall?.chatLoad) list = await window.duocall.chatLoad().catch(() => null);
-  if (!Array.isArray(list)) {
-    try { list = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]'); } catch { list = []; }
-  }
-  st.chat = Array.isArray(list) ? list.filter(validMsg).map(cleanMsg).sort((x, y) => x.t - y.t) : [];
-  st.chatIds = new Set(st.chat.map((m) => m.id));
-}
-
-function writeChat() {
-  if (st.chat.length > CHAT_MAX) {
-    st.chat = st.chat.slice(-CHAT_MAX);
-    st.chatIds = new Set(st.chat.map((m) => m.id));
-  }
-  if (window.duocall?.chatSave) {
-    window.duocall.chatSave(st.chat).catch((e) => console.warn('chat save failed', e));
-  } else {
-    try { localStorage.setItem(CHAT_KEY, JSON.stringify(st.chat)); } catch (e) { console.warn('chat save failed', e); }
-  }
-}
-
-let saveTimer = null;
-function saveChat() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(writeChat, 150); // coalesce a burst (e.g. history sync) into one write
-}
-
-function validMsg(m) {
-  return m && typeof m.id === 'string' && m.id.length <= 64 && typeof m.x === 'string' &&
-    typeof m.t === 'number' && isFinite(m.t) && typeof m.a === 'string';
-}
-
-function cleanMsg(m) {
-  return { id: m.id.slice(0, 64), a: m.a.slice(0, 64), n: String(m.n || '').slice(0, 32), t: m.t, x: m.x.slice(0, 4000) };
-}
-
-// Insert messages we don't have yet; returns the ones that were new.
-function mergeMessages(list) {
-  const added = [];
-  for (const raw of list) {
-    if (!validMsg(raw) || st.chatIds.has(raw.id)) continue;
-    const m = cleanMsg(raw);
-    st.chatIds.add(m.id);
-    added.push(m);
-  }
-  if (!added.length) return added;
-  added.sort((x, y) => x.t - y.t);
-  const appendOnly = !st.chat.length || added[0].t >= st.chat[st.chat.length - 1].t;
-  st.chat.push(...added);
-  if (!appendOnly) st.chat.sort((x, y) => x.t - y.t);
-  saveChat();
-  if (appendOnly) added.forEach((m) => renderMessage(m, true));
-  else renderChat();
-  return added;
-}
-
-function setupChatChannel(p) {
-  // negotiated + fixed id: both sides create it themselves, no extra signaling needed.
-  const dc = p.pc.createDataChannel('chat', { negotiated: true, id: 0, ordered: true });
-  p.dc = dc;
-  dc.onopen = () => {
-    // Tell the other side which recent messages we have, so it can send what we missed.
-    const recent = st.chat.slice(-CHAT_SYNC);
-    dc.send(JSON.stringify({ type: 'chat-have', ids: recent.map((m) => m.id), since: recent.length === CHAT_SYNC ? recent[0].t : 0 }));
-    updateLayout();
-  };
-  dc.onclose = () => updateLayout();
-  dc.onmessage = (e) => {
-    let m;
-    try { m = JSON.parse(e.data); } catch { return; }
-    if (m.type === 'chat' && m.msg) {
-      const added = mergeMessages([m.msg]);
-      if (added.length) notifyMessage(added[0]);
-    } else if (m.type === 'chat-have' && Array.isArray(m.ids)) {
-      const theirs = new Set(m.ids);
-      const since = Number(m.since) || 0;
-      const missing = st.chat.slice(-CHAT_SYNC).filter((x) => x.t >= since && !theirs.has(x.id));
-      if (missing.length) dc.send(JSON.stringify({ type: 'chat-sync', msgs: missing }));
-    } else if (m.type === 'chat-sync' && Array.isArray(m.msgs)) {
-      const added = mergeMessages(m.msgs.slice(0, CHAT_SYNC));
-      if (added.length) toast(`Chat: got ${added.length} message${added.length === 1 ? '' : 's'} you missed`);
-    }
-  };
-}
-
-function sendChat() {
-  const input = $('chatInput');
-  const text = input.value.trim();
-  const open = [...st.peers.values()].filter((p) => p.dc?.readyState === 'open');
-  if (!text || !open.length) return;
-  const msg = {
-    id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
-    a: st.clientId, n: st.settings.username, t: Date.now(), x: text,
-  };
-  for (const p of open) p.dc.send(JSON.stringify({ type: 'chat', msg }));
-  mergeMessages([msg]);
-  input.value = '';
-  autosizeChatInput();
-  $('chatList').scrollTop = $('chatList').scrollHeight;
-}
-
-const URL_RE = /(https?:\/\/[^\s<>"']+)/g;
-function renderText(target, text) {
-  for (const part of text.split(URL_RE)) {
-    if (/^https?:\/\//.test(part)) {
-      const a = el('a', null, part);
-      a.href = part;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-      target.append(a);
-    } else if (part) {
-      target.append(part);
-    }
-  }
-}
-
-function dayLabel(t) {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const day = new Date(t); day.setHours(0, 0, 0, 0);
-  const diff = Math.round((today - day) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return day.toLocaleDateString('en-US', {
-    day: 'numeric', month: 'long', year: day.getFullYear() === today.getFullYear() ? undefined : 'numeric',
-  });
-}
-
-let lastRenderedDay = null;
-function renderMessage(m, live) {
-  const list = $('chatList');
-  const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
-  const d = new Date(m.t);
-  if (d.toDateString() !== lastRenderedDay) {
-    list.append(el('div', 'day-sep', dayLabel(m.t)));
-    lastRenderedDay = d.toDateString();
-  }
-  const mine = m.a === st.clientId;
-  const box = el('div', 'msg ' + (mine ? 'me' : 'remote'));
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  box.append(el('div', 'msg-head', (mine ? 'You' : (m.n || 'No name')) + ' · ' + time));
-  const body = el('div', 'msg-body');
-  renderText(body, m.x);
-  box.append(body);
-  list.append(box);
-  $('chatEmpty').classList.add('hidden');
-  if (!live || atBottom || mine) list.scrollTop = list.scrollHeight;
-}
-
-function renderChat() {
-  const list = $('chatList');
-  list.querySelectorAll('.msg, .day-sep').forEach((x) => x.remove());
-  lastRenderedDay = null;
-  for (const m of st.chat) renderMessage(m, false);
-  $('chatEmpty').classList.toggle('hidden', st.chat.length > 0);
-  list.scrollTop = list.scrollHeight;
-}
-
-function notifyMessage(m) {
-  if (m.a === st.clientId) return;
-  const chatVisible = !$('chat').classList.contains('hidden') && !document.fullscreenElement;
-  if (!chatVisible) st.unread++;
-  if (!chatVisible || !document.hasFocus()) beep();
-  const who = m.n || 'Friend';
-  if (document.fullscreenElement) toast(`${who}: ${m.x}`);
-  if (!document.hasFocus() && 'Notification' in window) {
-    try { new Notification(who, { body: m.x.slice(0, 200), silent: true }); } catch {}
-  }
-  updateLayout();
-}
-
-function clearChat() {
-  if (!st.chat.length) return;
-  if (!confirm('Delete the chat history on this computer?\n\nOthers keep theirs, and it may sync back on your next call.')) return;
-  st.chat = [];
-  st.chatIds.clear();
-  try { localStorage.removeItem(CHAT_KEY); } catch {}
-  writeChat();
-  renderChat();
-}
-
-function toggleChat(force) {
-  const chat = $('chat');
-  const show = force ?? chat.classList.contains('hidden');
-  chat.classList.toggle('hidden', !show);
-  $('btnChat').classList.toggle('on', show);
-  if (show) {
-    st.unread = 0;
-    $('chatList').scrollTop = $('chatList').scrollHeight;
-    if (!$('chatInput').disabled) $('chatInput').focus();
-  }
-  updateLayout();
-}
-
-function autosizeChatInput() {
-  const t = $('chatInput');
-  t.style.height = 'auto';
-  t.style.height = Math.min(t.scrollHeight, 140) + 'px';
 }
 
 let audioCtx = null;
@@ -1405,6 +1246,7 @@ async function updateStats() {
   if (st.local.screen?.getAudioTracks().length && st.pwShare) {
     lines.push('Computer sound: captured without DuoCall (PipeWire) — friends never hear themselves');
   }
+  if (st.echoBypassed && st.local.screen) lines.push('Computer sound: the call is not in it (OS excludes DuoCall) — sent as is');
   if (st.echo && st.echoStat) {
     const e = st.echoStat;
     lines.push(e.delayMs == null ? 'Call in your shared sound: not detected yet'
@@ -1543,14 +1385,6 @@ $('volume').oninput = (e) => { for (const p of st.peers.values()) p.dom.voice.vo
 $('screenVolume').oninput = (e) => { for (const p of st.peers.values()) p.dom.screenAudio.volume = Number(e.target.value); refreshEchoRefs(); };
 $('shareAudio').onchange = saveSettings;
 $('screenAec').onchange = () => { saveSettings(); st.echo?.setEnabled($('screenAec').checked); };
-$('btnChat').onclick = () => toggleChat();
-$('btnChatClose').onclick = () => toggleChat(false);
-$('btnChatClear').onclick = clearChat;
-$('btnChatSend').onclick = sendChat;
-$('chatInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendChat(); }
-});
-$('chatInput').addEventListener('input', autosizeChatInput);
 $('btnFull').onclick = toggleFullscreen;
 $('stage').addEventListener('dblclick', (e) => { if (e.target.tagName === 'VIDEO') toggleFullscreen(); });
 $('stage').addEventListener('mousemove', stageActivity);
@@ -1612,6 +1446,17 @@ if (window.duocall?.version) window.duocall.version().then((v) => ($('version').
 loadSettings();
 syncQualitySeg();
 syncNoiseSeg();
-loadChat().then(renderChat);
-window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); writeChat(); } });
+// Linux: optional VA-API hardware video (read by main.js before Chromium starts).
+window.duocall?.configGet?.().then((cfg) => {
+  st.hwVideo = !!cfg.hwVideo;
+  if (cfg.platform !== 'linux') return;
+  $('hwVideoRow').classList.remove('hidden');
+  $('hwVideo').checked = !!cfg.hwVideo;
+  $('hwVideo').onchange = async () => {
+    await window.duocall.configSet({ hwVideo: $('hwVideo').checked });
+    $('hwVideoRow').querySelector('span').textContent =
+      'Hardware video encoding (Linux, VA-API, experimental) — ✓ saved, restart DuoCall to apply.';
+  };
+});
+// chat.js (loaded next) wires and loads the chat.
 window.__duocall = st; // for debugging from devtools

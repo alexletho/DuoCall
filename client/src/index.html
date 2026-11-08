@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'wasm-unsafe-eval'" />
+        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'wasm-unsafe-eval'" />
   <title>DuoCall</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -18,10 +18,17 @@
       </div>
 
       <div class="panel join-panel">
-        <label class="field">
-          <span>Your name</span>
-          <input id="username" maxlength="32" placeholder="What should friends call you?" autocomplete="off" />
-        </label>
+        <div class="me-row">
+          <div class="avatar-pick">
+            <button id="avatarBtn" class="avatar-btn" title="Choose your picture"><span id="avatarPreview">+</span><span class="avatar-edit">✎</span></button>
+            <button id="avatarRemove" class="link-btn hidden" title="Remove picture">remove</button>
+            <input id="avatarInput" type="file" accept="image/*" hidden />
+          </div>
+          <label class="field grow">
+            <span>Your name</span>
+            <input id="username" maxlength="32" placeholder="What should friends call you?" autocomplete="off" />
+          </label>
+        </div>
 
         <button id="btnHost" class="btn primary big">Start a room</button>
         <p id="hostHint" class="hint">An invite code gets copied — send it to up to two friends.</p>
@@ -46,11 +53,15 @@
           </div>
           <label class="field"><span>Preferred video codec</span>
             <select id="codec">
-              <option value="auto">Automatic (VP8)</option>
-              <option value="video/H264">H.264 (hardware on macOS)</option>
+              <option value="auto">Automatic (H.264 — least CPU, hardware on Mac)</option>
+              <option value="video/VP8">VP8</option>
               <option value="video/VP9">VP9</option>
               <option value="video/AV1">AV1</option>
             </select>
+          </label>
+          <label class="check hidden" id="hwVideoRow">
+            <input id="hwVideo" type="checkbox" />
+            <span>Hardware video encoding (Linux, VA-API, experimental) — less CPU while sharing. Needs a restart.</span>
           </label>
           <label class="check">
             <input id="screenAec" type="checkbox" checked />
@@ -112,6 +123,8 @@
         <div id="chatEmpty" class="chat-empty">No messages yet.<br />Say hi 👋</div>
       </div>
       <div class="chat-input">
+        <button id="btnAttach" class="icon-btn attach" title="Send a file (up to 200 MB) — or drop / paste it here"><span class="ico" data-icon="clip"></span></button>
+        <input id="fileInput" type="file" multiple hidden />
         <textarea id="chatInput" rows="1" maxlength="4000" disabled></textarea>
         <button id="btnChatSend" class="send-btn" title="Send (Enter)"><span class="ico" data-icon="send"></span></button>
       </div>
@@ -214,7 +227,10 @@
     </div>
   </div>
 
+  <div id="reactPicker" class="react-picker hidden"></div>
+
   <script src="echo.js"></script>
   <script src="renderer.js"></script>
+  <script src="chat.js"></script>
 </body>
 </html>

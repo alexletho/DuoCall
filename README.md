@@ -127,6 +127,19 @@ Measured (synthetic speech + fan + hum + keyboard): noise between words is −18
 The models run locally (WebAssembly in an AudioWorklet), nothing is sent anywhere. Libraries: `@sapphi-red/web-noise-suppressor` (MIT),
 RNNoise (BSD), GTCRN (MIT).
 
+## Performance
+
+- **Video codec — H.264 by default.** Each sender picks the codec for their own video (`RTCRtpEncodingParameters.codec`). On a Mac
+  H.264 is compressed by the GPU (VideoToolbox); on Linux by OpenH264, which in our measurement needs about half the CPU of VP8
+  (screen 1080p60 with moving content: 13% vs 24% of a core for the encoder, 31% vs 42% for the whole app). It can be changed under Advanced.
+- **Linux, hardware encoding (VA-API)** — the Advanced checkbox, needs a restart. Experimental: it depends on the GPU driver;
+  in Connection details (I) you can see which encoder is running.
+- **Echo remover turns itself off** if after ~20 s of conversation the call never showed up in the system sound (the system already
+  excludes DuoCall, typical on macOS) — no point burning CPU.
+- **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
+- Spellcheck in Chromium is off (it downloaded dictionaries and held them in memory); the chat keeps only the latest messages in the window.
+- The window remembers its size and position; the number of unread messages shows on the app icon and in the window title.
+
 ## Up to 3 people
 
 Up to three people can be in a room; a fourth gets "the room is full". Everyone connects to everyone directly, with no server in between.
@@ -140,10 +153,25 @@ of upload and two encodes at once (the app shows a reminder about this). If view
 The chat goes directly between participants, not through a server. Links open in the regular browser. While the window isn't focused,
 new messages trigger a system notification. In fullscreen mode they appear as pop-ups at the bottom.
 
-**History is saved** on each computer (the last 5000 messages, in the `chat-history.json` file in the app's data folder) and
-survives restarts and even a crash. When someone joins the room, participants send each other the messages they're missing,
-so everyone has the same history even if someone missed part of the conversation. "Очистить" deletes the history only
-on your computer; the others keep theirs, and the next call may bring it back.
+**History is saved** on each computer (the last 5000 messages, file `chat-history.json` in the app's data folder) and
+survives restarts and even crashes. When someone joins the room, participants send each other the messages and reactions they're missing.
+The chat shows the latest 150 messages; the rest load with the "Show earlier messages" button. "Delete" (trash can) clears history
+only on your computer.
+
+**Avatars.** Click the circle next to the name on the start screen and pick a picture (it gets cropped to a square and shrunk to
+~15 KB). The avatar goes straight to the other participants and shows on their tile and next to your messages, including old ones.
+
+**Reactions.** Hover a message and click ☺: 👍 😂 ❤️ 🔥 😮 😢. Click a reaction under a message to add or remove your own.
+Hovering a reaction shows who reacted.
+
+**Files up to 200 MB.** The paperclip button, dragging a file onto the window, or Ctrl/⌘+V (for example a screenshot).
+- Files go straight between participants over a separate channel, so a big file doesn't hold up messages.
+- Images get a preview; any file has "Open" and "Show in folder" buttons.
+- Received files are saved to the `attachments` folder in the app's data folder (on Mac `~/Library/Application Support/DuoCall`,
+  on Linux `~/.config/DuoCall`). Files you send are taken from where they lie, without copying.
+- If you weren't in the room when a file was sent, it arrives in the history with a "Download" button: the app asks for it from
+  anyone currently online who has it.
+- Measured: 190 MB over a local network in 4.5 s, the app's memory grows by ~120 MB at most (the file is written to disk in pieces).
 
 ## Platform notes
 
