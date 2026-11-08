@@ -1,7 +1,7 @@
 {
   "name": "duocall",
   "productName": "DuoCall",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "Calls and screen sharing for up to 3 friends",
   "main": "main.js",
@@ -21,6 +21,7 @@
     "files": [
       "build/icon.png",
       "main.js",
+      "pipewire-share.js",
       "preload.js",
       "signaling.js",
       "src/**/*",

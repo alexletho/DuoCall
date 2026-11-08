@@ -220,7 +220,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .dock-btn:disabled { opacity: .45; cursor: default; }
 .dock-btn.wide { padding: 0 16px 0 14px; }
 .split { display: flex; gap: 2px; }
-.split .dock-btn.wide { border-radius: 999px 6px 6px 999px; }
+.split .dock-btn.wide, .split .dock-btn:first-child { border-radius: 999px 6px 6px 999px; }
 .split .dock-btn.caret { min-width: 34px; padding: 0 8px; border-radius: 6px 999px 999px 6px; }
 .split .dock-btn.caret .ico { width: 16px; height: 16px; }
 .dock-sep { width: 1.5px; height: 28px; background: var(--line); margin: 0 4px; }
@@ -238,6 +238,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); backgro
 .seg button small { font-size: 10px; font-weight: 700; opacity: .8; }
 .seg button:hover { color: var(--text); }
 .seg button.active { background: var(--accent); color: var(--accent-ink); }
+.pop-hint { margin: -2px 0 0; color: var(--faint); font-size: 12px; font-weight: 600; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; cursor: pointer; }
 .switch-row small { display: block; color: var(--faint); font-weight: 600; font-size: 12px; }
 .switch { appearance: none; width: 44px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--surface-3);

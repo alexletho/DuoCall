@@ -69,6 +69,8 @@ const st = {
   settings: null,
   clientId: null,        // stable per installation, marks "my" chat messages
   local: { mic: null, cam: null, screen: null, screenAudio: null },
+  micSend: null,         // the mic track we actually send (after noise suppression)
+  noise: null,           // active noise-suppression pipeline
   echo: null,            // EchoRemoverGraph while sharing with sound
   echoStat: null,
   micOn: true,
@@ -95,6 +97,7 @@ function loadSettings() {
   if (saved.quality) $('quality').value = saved.quality;
   if (saved.shareAudio != null) $('shareAudio').checked = saved.shareAudio;
   if (saved.screenAec != null) $('screenAec').checked = saved.screenAec;
+  st.noiseMode = NOISE_MODES[saved.noise] ? saved.noise : 'ai';
   st.clientId = saved.clientId || (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
   const q = new URLSearchParams(location.search); // handy for testing: ?server=...&room=...
   if (q.get('server')) $('serverUrl').value = q.get('server');
@@ -108,6 +111,7 @@ function saveSettings() {
   s.quality = $('quality').value;
   s.shareAudio = $('shareAudio').checked;
   s.screenAec = $('screenAec').checked;
+  s.noise = st.noiseMode;
   s.clientId = st.clientId;
   try { localStorage.setItem('duocall', JSON.stringify(s)); } catch {}
   return s;
@@ -241,7 +245,7 @@ function closeAllPeers() {
 
 function attachLocalTracks(p) {
   const t = p.pc.getTransceivers();
-  const mic = st.local.mic?.getAudioTracks()[0];
+  const mic = st.micSend;
   const cam = st.local.cam?.getVideoTracks()[0];
   const scr = st.local.screen?.getVideoTracks()[0];
   const scrAudio = st.local.screenAudio;
@@ -674,16 +678,114 @@ function describeHosting(info) {
 }
 
 // ---------------------------------------------------------------- local media
+// ---------------------------------------------------------------- microphone + noise suppression
+// off      — raw mic (echo cancellation only)
+// standard — the browser's built-in noise suppression
+// ai       — RNNoise (recurrent neural net, light)
+// ai-max   — GTCRN (newer neural net, cleaner, heavier)
+// The AI models run in an AudioWorklet (ns/*.js + wasm, from @sapphi-red/web-noise-suppressor).
+const NOISE_MODES = {
+  off: { hint: 'Only echo cancellation. Everything your mic hears goes through.' },
+  standard: { hint: "The browser's built-in filter: steady hum and fans." },
+  ai: { hint: 'Neural net (RNNoise): removes keyboards, fans, street noise. Light on CPU.',
+    module: 'ns/rnnoise-worklet.js', processor: '@sapphi-red/web-noise-suppressor/rnnoise', wasm: 'rnnoise' },
+  'ai-max': { hint: 'Newer neural net (GTCRN): the cleanest voice, uses more CPU.',
+    module: 'ns/gtcrn-worklet.js', processor: '@sapphi-red/web-noise-suppressor/gtcrn', wasm: 'gtcrn' },
+};
+
+const wasmSimd = () => WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+
+async function loadAsset(name) {
+  if (window.duocall?.readAsset) {
+    const u8 = await window.duocall.readAsset(name);
+    return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+  }
+  return (await fetch(name)).arrayBuffer();
+}
+
+async function buildNoisePipeline(track, mode) {
+  const m = NOISE_MODES[mode];
+  if (!m?.module) return null;
+  const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+  try {
+    await ctx.audioWorklet.addModule(m.module);
+    const wasmName = m.wasm === 'rnnoise' && wasmSimd() ? 'ns/rnnoise_simd.wasm' : `ns/${m.wasm}.wasm`;
+    const wasmBinary = await loadAsset(wasmName);
+    const node = new AudioWorkletNode(ctx, m.processor, {
+      processorOptions: { maxChannels: 1, wasmBinary },
+      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
+    });
+    const src = ctx.createMediaStreamSource(new MediaStream([track]));
+    const dest = ctx.createMediaStreamDestination();
+    dest.channelCount = 1;
+    src.connect(node).connect(dest);
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
+    return {
+      track: dest.stream.getAudioTracks()[0],
+      close() {
+        try { node.port.postMessage('destroy'); } catch {}
+        dest.stream.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {});
+      },
+    };
+  } catch (e) {
+    ctx.close().catch(() => {});
+    throw e;
+  }
+}
+
 async function startMic() {
+  stopMic();
+  const mode = st.noiseMode;
   try {
     st.local.mic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      audio: { echoCancellation: true, noiseSuppression: mode === 'standard', autoGainControl: true, channelCount: 1 },
       video: false,
     });
   } catch (e) {
     console.warn('no microphone', e);
     st.local.mic = null;
+    st.micSend = null;
+    return;
   }
+  const raw = st.local.mic.getAudioTracks()[0];
+  raw.enabled = st.micOn;
+  st.micSend = raw;
+  try {
+    st.noise = await buildNoisePipeline(raw, mode);
+    if (st.noise) st.micSend = st.noise.track;
+  } catch (e) {
+    console.warn('noise suppression unavailable', e);
+    toast("AI noise suppression couldn't start — using the plain microphone");
+  }
+}
+
+function stopMic() {
+  st.noise?.close();
+  st.noise = null;
+  st.local.mic?.getTracks().forEach((t) => t.stop());
+  st.local.mic = null;
+  st.micSend = null;
+}
+
+async function setNoiseMode(mode) {
+  if (!NOISE_MODES[mode] || mode === st.noiseMode) return;
+  st.noiseMode = mode;
+  saveSettings();
+  syncNoiseSeg();
+  if ($('call').classList.contains('hidden')) return;
+  const old = { noise: st.noise, mic: st.local.mic };
+  st.noise = null; st.local.mic = null; // keep the old chain alive until the new one is ready
+  await startMic();
+  await replaceOnAll(SLOT.AUDIO, st.micSend);
+  old.noise?.close();
+  old.mic?.getTracks().forEach((t) => t.stop());
+  updateLayout();
+}
+
+function syncNoiseSeg() {
+  for (const b of $('noiseSeg').querySelectorAll('button')) b.classList.toggle('active', b.dataset.ns === st.noiseMode);
+  $('noiseHint').textContent = NOISE_MODES[st.noiseMode].hint;
 }
 
 function toggleMic() {
@@ -746,7 +848,55 @@ const SCREEN_AUDIO_CONSTRAINTS = {
   suppressLocalAudioPlayback: false,
 };
 
+// Linux + PipeWire: take the sound from DuoCall's own virtual source, which receives every
+// app's playback except DuoCall (see pipewire-share.js) — the call never gets into it, so no
+// echo removal is needed. Returns null if unavailable; the caller then uses system loopback.
+async function capturePipeWireSound() {
+  if (!isElectron || window.duocall.platform !== 'linux') return null;
+  const res = await window.duocall.pwShareStart().catch(() => null);
+  if (!res?.ok) return null;
+  try {
+    let device = null;
+    for (let i = 0; i < 20 && !device; i++) {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      device = list.find((d) => d.kind === 'audioinput' && d.label.includes(res.label));
+      if (!device) await new Promise((r) => setTimeout(r, 150));
+    }
+    if (!device) throw new Error('virtual source not visible');
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: { exact: device.deviceId },
+        echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+        channelCount: 2, sampleRate: 48000,
+      },
+    });
+    return s.getAudioTracks()[0];
+  } catch (e) {
+    console.warn('PipeWire share sound failed, falling back to loopback', e);
+    await window.duocall.pwShareStop().catch(() => {});
+    return null;
+  }
+}
+
 async function captureScreen(sourceId, withAudio) {
+  st.pwShare = false;
+  if (withAudio) {
+    const track = await capturePipeWireSound();
+    if (track) {
+      if (isElectron) await window.duocall.selectSource(sourceId, false);
+      let video;
+      try {
+        video = await navigator.mediaDevices.getDisplayMedia({ video: screenConstraints(), audio: false });
+      } catch (e) {
+        track.stop();
+        await window.duocall.pwShareStop().catch(() => {});
+        throw e;
+      }
+      video.addTrack(track);
+      st.pwShare = true;
+      return video;
+    }
+  }
   if (isElectron) await window.duocall.selectSource(sourceId, withAudio);
   return navigator.mediaDevices.getDisplayMedia({
     video: screenConstraints(),
@@ -805,9 +955,11 @@ function warnUpload() {
 }
 
 // Raw system sound -> echo remover -> track we send. Falls back to the raw track on failure.
+// Not needed when the sound comes from the PipeWire source, which never contains the call.
 async function processScreenAudio(raw) {
   closeEcho();
   if (!raw) return null;
+  if (st.pwShare) return raw;
   try {
     st.echo = await EchoRemoverGraph.create(raw, {
       enabled: $('screenAec').checked,
@@ -820,6 +972,11 @@ async function processScreenAudio(raw) {
     st.echo = null;
     return raw;
   }
+}
+
+function stopPwShare() {
+  if (st.pwShare && isElectron) window.duocall.pwShareStop().catch(() => {});
+  st.pwShare = false;
 }
 
 function closeEcho() {
@@ -856,6 +1013,7 @@ async function stopShare() {
   st.local.screen = null;
   st.local.screenAudio = null;
   closeEcho();
+  stopPwShare();
   $('localScreen').srcObject = null;
   await replaceOnAll(SLOT.SCREEN, null);
   await replaceOnAll(SLOT.SCREEN_AUDIO, null);
@@ -1244,6 +1402,9 @@ async function updateStats() {
   for (const p of st.peers.values()) {
     if (p.pc && p.connected) lines.push(...(await peerStats(p)));
   }
+  if (st.local.screen?.getAudioTracks().length && st.pwShare) {
+    lines.push('Computer sound: captured without DuoCall (PipeWire) — friends never hear themselves');
+  }
   if (st.echo && st.echoStat) {
     const e = st.echoStat;
     lines.push(e.delayMs == null ? 'Call in your shared sound: not detected yet'
@@ -1346,12 +1507,14 @@ async function leave() {
   if (st.ws) { st.ws.onclose = null; st.ws.close(); }
   st.ws = null;
   closeAllPeers();
-  for (const k of ['mic', 'cam', 'screen']) {
+  stopMic();
+  for (const k of ['cam', 'screen']) {
     st.local[k]?.getTracks().forEach((t) => t.stop());
     st.local[k] = null;
   }
   st.local.screenAudio = null;
   closeEcho();
+  stopPwShare();
   $('localCam').srcObject = null;
   $('localScreen').srcObject = null;
   clearInterval(st.statsTimer);
@@ -1417,15 +1580,25 @@ document.addEventListener('keydown', (e) => {
 
 // Dock popovers (sharing options, volume).
 function closePopovers(except) {
-  for (const id of ['shareMenu', 'soundMenu']) if (id !== except) $(id).classList.add('hidden');
+  for (const id of ['shareMenu', 'soundMenu', 'micMenu']) if (id !== except) $(id).classList.add('hidden');
 }
-function togglePopover(id) {
+// Opens above the button that triggered it, kept inside the window.
+function togglePopover(id, anchor) {
   closePopovers(id);
-  $(id).classList.toggle('hidden');
+  const pop = $(id);
+  pop.classList.toggle('hidden');
+  if (pop.classList.contains('hidden') || !anchor) return;
+  const wrap = pop.parentElement.getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const half = pop.offsetWidth / 2;
+  const center = Math.min(Math.max(a.left + a.width / 2, half + 8), window.innerWidth - half - 8);
+  pop.style.left = `${center - wrap.left}px`;
 }
-$('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu'); };
-$('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu'); };
-for (const id of ['shareMenu', 'soundMenu']) $(id).addEventListener('click', (e) => e.stopPropagation());
+$('btnShareMenu').onclick = (e) => { e.stopPropagation(); togglePopover('shareMenu', $('btnShare').parentElement); };
+$('btnSound').onclick = (e) => { e.stopPropagation(); togglePopover('soundMenu', $('btnSound')); };
+$('btnMicMenu').onclick = (e) => { e.stopPropagation(); togglePopover('micMenu', $('btnMic').parentElement); };
+for (const id of ['shareMenu', 'soundMenu', 'micMenu']) $(id).addEventListener('click', (e) => e.stopPropagation());
+for (const b of $('noiseSeg').querySelectorAll('button')) b.onclick = () => setNoiseMode(b.dataset.ns);
 document.addEventListener('click', () => closePopovers());
 
 function syncQualitySeg() {
@@ -1438,6 +1611,7 @@ if (window.duocall?.version) window.duocall.version().then((v) => ($('version').
 
 loadSettings();
 syncQualitySeg();
+syncNoiseSeg();
 loadChat().then(renderChat);
 window.addEventListener('beforeunload', () => { if (saveTimer) { clearTimeout(saveTimer); writeChat(); } });
 window.__duocall = st; // for debugging from devtools

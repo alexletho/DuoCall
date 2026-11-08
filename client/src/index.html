@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'" />
+        content="default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self' 'wasm-unsafe-eval'" />
   <title>DuoCall</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -121,7 +121,10 @@
 
     <footer class="dock-wrap">
       <div class="dock">
-        <button id="btnMic" class="dock-btn" title="Mute (M)"><span class="ico" data-icon="mic"></span></button>
+        <div class="split">
+          <button id="btnMic" class="dock-btn" title="Mute (M)"><span class="ico" data-icon="mic"></span></button>
+          <button id="btnMicMenu" class="dock-btn caret" title="Microphone options"><span class="ico" data-icon="chevronUp"></span></button>
+        </div>
         <button id="btnCam" class="dock-btn" title="Camera (V)"><span class="ico" data-icon="camOff"></span></button>
         <div class="split">
           <button id="btnShare" class="dock-btn wide" title="Share your screen (S)"><span class="ico" data-icon="screen"></span><span class="lbl" id="shareLabel">Share</span></button>
@@ -132,6 +135,17 @@
         <button id="btnStats" class="dock-btn" title="Connection details (I)"><span class="ico" data-icon="stats"></span></button>
         <span class="dock-sep"></span>
         <button id="btnLeave" class="dock-btn leave" title="Leave"><span class="ico" data-icon="leave"></span></button>
+      </div>
+
+      <div id="micMenu" class="popover hidden">
+        <div class="pop-title">Noise suppression</div>
+        <div class="seg" id="noiseSeg">
+          <button data-ns="off">Off<small>raw mic</small></button>
+          <button data-ns="standard">Basic<small>built-in</small></button>
+          <button data-ns="ai">AI<small>RNNoise</small></button>
+          <button data-ns="ai-max">AI Max<small>GTCRN</small></button>
+        </div>
+        <p id="noiseHint" class="pop-hint"></p>
       </div>
 
       <div id="shareMenu" class="popover hidden">

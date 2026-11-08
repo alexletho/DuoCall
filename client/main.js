@@ -5,6 +5,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { createSignalingServer } = require('./signaling');
 const { mapPort } = require('./upnp');
+const { PipeWireShare } = require('./pipewire-share');
 
 // Linux/Wayland: capture screens & windows through PipeWire + xdg-desktop-portal.
 if (process.platform === 'darwin') {
@@ -79,16 +80,48 @@ app.whenReady().then(async () => {
     callback(audio ? { video: src, audio: 'loopback' } : { video: src });
   });
 
+  if (process.platform === 'linux') PipeWireShare.removeLeftovers(); // after a crash
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', (e) => {
-  if (!hosting) return;
+  if (!hosting && !pwShare) return;
   e.preventDefault();
-  stopHosting().finally(() => app.quit());
+  Promise.all([stopHosting(), stopPwShare()]).finally(() => app.quit());
 });
+
+// ---------------------------------------------------------------- Linux: share sound without DuoCall
+let pwShare = null;
+
+// DuoCall's own playback comes from Chromium's audio-service process: match any of our pids.
+function isOwnStream(props) {
+  const pids = new Set(app.getAppMetrics().map((m) => String(m.pid)));
+  pids.add(String(process.pid));
+  return pids.has(String(props['application.process.id'])) || props['application.name'] === app.getName();
+}
+
+async function stopPwShare() {
+  const s = pwShare;
+  pwShare = null;
+  if (s) await s.stop();
+}
+
+ipcMain.handle('pw-share-start', async () => {
+  await stopPwShare();
+  if (!(await PipeWireShare.available())) return { ok: false, reason: 'no-pipewire' };
+  const s = new PipeWireShare({ isOwnStream, log: (...a) => console.warn(...a) });
+  try {
+    const { label } = await s.start();
+    pwShare = s;
+    return { ok: true, label };
+  } catch (e) {
+    await s.stop().catch(() => {});
+    return { ok: false, reason: e.stderr || e.message };
+  }
+});
+ipcMain.handle('pw-share-stop', () => stopPwShare());
 
 // ---------------------------------------------------------------- hosting a room
 const BASE_PORT = 47800;
@@ -188,6 +221,12 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
+
+// Noise suppression models (wasm) — fetch() can't read file:// URLs, so the renderer asks here.
+ipcMain.handle('read-asset', (_e, name) => {
+  if (!/^ns\/[\w.-]+\.wasm$/.test(String(name))) throw new Error('not allowed');
+  return fs.readFileSync(path.join(__dirname, 'src', name));
+});
 
 // macOS screen recording permission: 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown'
 ipcMain.handle('screen-access', () =>

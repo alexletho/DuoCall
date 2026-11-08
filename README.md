@@ -95,9 +95,12 @@ along with the picture: games, video, music. It goes out in stereo at ~160 kbit/
 volume slider for it (the speaker button).
 
 - **macOS 14.2+:** on the first share with sound, macOS asks for "System Audio Recording" permission. Older macOS shares without sound.
-- **Linux:** works with PulseAudio and PipeWire, no setup needed.
+- **Linux + PipeWire** (Mint 22, Ubuntu 22.10+, Fedora): the app creates a virtual source `DuoCall-share` and plugs **every app except
+  DuoCall** into it (pw-link). Games and video keep playing as usual, and the call simply never gets into the shared sound, like on macOS.
+  The source disappears when the share stops.
+- **Linux + PulseAudio** (Mint 21 and older): system sound is taken in full and the call is subtracted from it (see below).
 
-**How the call gets cut out of the shared sound.** System sound also contains the call itself (your friends' voices), so they would
+**How the call gets cut out of the shared sound (macOS without exclusion / PulseAudio).** System sound also contains the call itself (your friends' voices), so they would
 hear themselves. A browser echo canceller can't be used here: it's built for voice and strips out music and video sound
 (that was the bug in 0.3: the video's sound vanished and only bits of voice got through). Instead, DuoCall:
 1. plays friends' voices through its own audio graph, so it knows exactly what reached the speakers;
@@ -108,6 +111,21 @@ hear themselves. A browser echo canceller can't be used here: it's built for voi
 Measured on PulseAudio: the voice in shared sound drops by about 15 dB under music and to near-silence on its own,
 while **music and video sound stay untouched** (stereo intact, level unchanged). It needs 3–4 seconds after a share starts
 to calibrate. It can be turned off under Advanced on the start screen.
+
+## Noise suppression
+
+The arrow next to the microphone button opens the noise suppression mode:
+
+| Mode | What it does |
+|---|---|
+| Off | just echo cancellation |
+| Basic | the browser's built-in filter (hum, fans) |
+| **AI** (default) | RNNoise neural net: removes keyboard, fans, street noise, leaves the voice volume alone. Light on CPU |
+| AI Max | GTCRN neural net: removes noise most thoroughly, but makes the voice somewhat quieter and loads the CPU more |
+
+Measured (synthetic speech + fan + hum + keyboard): noise between words is −18 dB with Off, −38 dB with AI, −48 dB with AI Max.
+The models run locally (WebAssembly in an AudioWorklet), nothing is sent anywhere. Libraries: `@sapphi-red/web-noise-suppressor` (MIT),
+RNNoise (BSD), GTCRN (MIT).
 
 ## Up to 3 people
 
