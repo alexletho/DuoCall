@@ -29,7 +29,34 @@ fi
 exec "$DIR/${bin}" --gtk-version=3 $SANDBOX "$@"
 `;
 
+// Windows: put DuoCall's icon and name/version into DuoCall.exe. electron-builder would do this
+// with rcedit, which needs Wine on Linux; resedit is plain JavaScript (win.signAndEditExecutable
+// is off in package.json, the builds aren't code-signed anyway).
+function windowsResources(ctx) {
+  const ResEdit = require('resedit');
+  const exe = path.join(ctx.appOutDir, `${ctx.packager.appInfo.productFilename}.exe`);
+  const ne = ResEdit.NtExecutable.from(fs.readFileSync(exe), { ignoreCert: true });
+  const res = ResEdit.NtExecutableResource.from(ne);
+  const icons = ResEdit.Data.IconFile.from(fs.readFileSync(path.join(__dirname, 'icon.ico'))).icons.map((i) => i.data);
+  const group = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries)[0];
+  ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, group ? group.id : 1, group ? group.lang : 1033, icons);
+  const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0] || ResEdit.Resource.VersionInfo.createEmpty();
+  const [a, b, c] = ctx.packager.appInfo.version.split('.').map((x) => parseInt(x, 10) || 0);
+  const langs = vi.getAllLanguagesForStringValues();
+  const lang = langs[0] || { lang: 1033, codepage: 1200 };
+  vi.setFileVersion(a, b, c, 0, lang.lang);
+  vi.setProductVersion(a, b, c, 0, lang.lang);
+  vi.setStringValues(lang, {
+    ProductName: 'DuoCall', FileDescription: 'DuoCall', CompanyName: 'DuoCall', InternalName: 'DuoCall',
+    OriginalFilename: 'DuoCall.exe', LegalCopyright: '', FileVersion: `${a}.${b}.${c}`, ProductVersion: `${a}.${b}.${c}`,
+  });
+  vi.outputToResourceEntries(res.entries);
+  res.outputResource(ne);
+  fs.writeFileSync(exe, Buffer.from(ne.generate()));
+}
+
 exports.default = async (ctx) => {
+  if (ctx.electronPlatformName === 'win32') return windowsResources(ctx);
   if (ctx.electronPlatformName !== 'linux') return;
   const name = ctx.packager.executableName;
   const exe = path.join(ctx.appOutDir, name);

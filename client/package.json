@@ -12,7 +12,8 @@
   },
   "devDependencies": {
     "electron": "43.8.7",
-    "electron-builder": "25.1.8"
+    "electron-builder": "25.1.8",
+    "resedit": "^3.1.0"
   },
   "build": {
     "appId": "local.duocall",
@@ -27,12 +28,12 @@
       "signaling.js",
       "src/**/*",
       "upnp.js",
-      "!node_modules/uiohook-napi/prebuilds/win32-*/**",
-      "!node_modules/uiohook-napi/prebuilds/linux-arm64/**",
-      "!node_modules/uiohook-napi/prebuilds/linux-loong64/**",
       "!node_modules/uiohook-napi/libuiohook/**",
       "!node_modules/uiohook-napi/src/**",
-      "!node_modules/uiohook-napi/binding.gyp"
+      "!node_modules/uiohook-napi/binding.gyp",
+      "!node_modules/uiohook-napi/prebuilds/linux-arm64/**",
+      "!node_modules/uiohook-napi/prebuilds/linux-loong64/**",
+      "!node_modules/uiohook-napi/prebuilds/win32-arm64/**"
     ],
     "directories": {
       "buildResources": "build",
@@ -56,7 +57,11 @@
         "NSCameraUsageDescription": "DuoCall uses the camera for video calls.",
         "NSLocalNetworkUsageDescription": "DuoCall connects to friends on your network and opens a port on your router.",
         "NSAudioCaptureUsageDescription": "DuoCall sends your computer's sound to friends while you share your screen."
-      }
+      },
+      "files": [
+        "!node_modules/uiohook-napi/prebuilds/win32-*/**",
+        "!node_modules/uiohook-napi/prebuilds/linux-*/**"
+      ]
     },
     "linux": {
       "target": [
@@ -77,7 +82,11 @@
       "category": "Network",
       "executableName": "duocall",
       "synopsis": "Calls and screen sharing for up to 3 friends",
-      "maintainer": "DuoCall <duocall@localhost>"
+      "maintainer": "DuoCall <duocall@localhost>",
+      "files": [
+        "!node_modules/uiohook-napi/prebuilds/win32-*/**",
+        "!node_modules/uiohook-napi/prebuilds/darwin-*/**"
+      ]
     },
     "deb": {
       "depends": [
@@ -97,7 +106,34 @@
     "electronLanguages": [
       "en-US"
     ],
-    "npmRebuild": false
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false,
+      "files": [
+        "!node_modules/uiohook-napi/prebuilds/darwin-*/**",
+        "!node_modules/uiohook-napi/prebuilds/linux-*/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "DuoCall-Setup-${version}.exe",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "DuoCall",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
   },
   "dependencies": {
     "uiohook-napi": "1.5.5",

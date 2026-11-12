@@ -9,6 +9,11 @@ Works on macOS and Linux (X11 and Wayland).
 
 ## Install (no console)
 
+**Windows 10 / 11:** run `DuoCall-Setup-<version>.exe`. It installs for your user only (no admin password) and adds
+DuoCall to the Start menu and the desktop. The installer isn't signed, so Windows shows "Windows protected your PC":
+click **More info** → **Run anyway**. The first time you start a room, Windows Firewall asks about network access:
+allow it (at least "Private networks"), otherwise friends can't reach your room. Uninstall: Settings → Apps → DuoCall.
+
 **Linux, Ubuntu / Debian / Mint:** double-click `duocall_0.1.0_amd64.deb`, then "Install".
 DuoCall appears in the app menu.
 
@@ -59,11 +64,17 @@ cd client
 npm run dist:linux                                         # .deb + .AppImage
 npm run dist:mac                                           # on a Mac: .zip with DuoCall.app
 RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
+npx electron-builder --win                                 # Windows installer (on Linux needs wine + wine32)
 ```
+
+The Windows exe gets its icon and version from `build/afterPack.js` (resedit, plain JavaScript). On Linux, the
+NSIS step still runs the installer stub once under Wine to create the uninstaller: `apt install wine64 wine32:i386`
+(after `dpkg --add-architecture i386`).
 
 A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`;
 `DUOCALL_PASSWORD` is checked by HMAC and also serves as the encryption key for messages between participants): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
-then in the client use "Дополнительно → Отдельный сервер".
+then open the browser version (`client/src/index.html` served over http) and use "Connect to a server"
+(the app itself only starts rooms and joins them by invite code).
 
 ## Controls
 
@@ -193,7 +204,7 @@ after an update signed with a different key.
 
 ## Changelog
 
-**1.1.2** — simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
+**1.1.2** — Windows installer (same version, built separately). Simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
 video codec, Linux hardware-video switch, own server) is gone — an invite code pasted into the TURN box had broken every call.
 **1.1.1** — screen sharing starts at full quality right away (no more climbing from 270p); starting and stopping a share
 no longer adds memory each time.
