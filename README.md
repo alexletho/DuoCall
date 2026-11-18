@@ -64,12 +64,12 @@ cd client
 npm run dist:linux                                         # .deb + .AppImage
 npm run dist:mac                                           # on a Mac: .zip with DuoCall.app
 RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
-npx electron-builder --win                                 # Windows installer (on Linux needs wine + wine32)
+node scripts/build-win.js                                  # Windows installer, also from Linux/Mac, no Wine
 ```
 
-The Windows exe gets its icon and version from `build/afterPack.js` (resedit, plain JavaScript). On Linux, the
-NSIS step still runs the installer stub once under Wine to create the uninstaller: `apt install wine64 wine32:i386`
-(after `dpkg --add-architecture i386`).
+The Windows exe gets its icon and version from `build/afterPack.js` (resedit, plain JavaScript), and
+`scripts/build-win.js` has electron-builder cut the NSIS uninstaller out of the installer stub in JavaScript
+(its macOS method) instead of running the stub under Wine.
 
 A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`;
 `DUOCALL_PASSWORD` is checked by HMAC and also serves as the encryption key for messages between participants): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
@@ -208,6 +208,7 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.1.3** — video calls at full quality: camera 1080p up to 4 Mbit/s, H.264 High/Main profile, voice at 64 kbit/s.
 **1.1.2** — Windows installer (same version, built separately). Simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
 video codec, Linux hardware-video switch, own server) is gone — an invite code pasted into the TURN box had broken every call.
 **1.1.1** — screen sharing starts at full quality right away (no more climbing from 270p); starting and stopping a share
