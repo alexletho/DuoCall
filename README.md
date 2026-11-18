@@ -173,6 +173,10 @@ move to the side. Click again to put it back.
 - **PipeWire**: links new sound sources on the `pactl subscribe` event instead of constantly polling `pw-dump`.
 - Spellcheck in Chromium is off (it downloaded dictionaries and held them in memory); the chat keeps only the latest messages in the window.
 - **Only English Chromium language files** are packed (the other 54 took ~47 MB on disk).
+- **Video calls at full quality.** The camera is sent at 1080p · 30 fps (if the camera can; otherwise its best mode)
+  with up to 4 Mbit/s, voice at 64 kbit/s Opus (Chromium's default is ~32). Video uses the best H.264 profile both sides
+  can encode: High on a Mac (hardware), Main on Linux/Windows — sharper than Baseline at the same bitrate. While a screen
+  is shared too, the screen keeps priority on a slow connection.
 - **Screen sharing starts sharp.** WebRTC normally starts a call guessing ~0.3 Mbit/s and needs 10–20 s to climb, so a
   first share began at 270p. DuoCall starts the guess at 5 Mbit/s: the first share is 1080p within a second. On a slower
   connection it drops to what fits within 1–2 s (measured with a 2 Mbit/s limit: no voice lost).

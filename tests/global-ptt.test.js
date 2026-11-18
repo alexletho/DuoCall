@@ -1,13 +1,12 @@
 // Push to talk in other apps: the app is minimized, a key press anywhere opens the mic.
-// Needs an X display (run-all.sh uses xvfb-run on Linux). Keys are pressed with libuiohook's
-// own XTest helper from a separate process, like a real keyboard would.
+// Needs an X display (run-all.sh uses xvfb-run on Linux) and xdotool to press keys.
 const { execFileSync } = require('child_process');
 const path = require('path');
 const L = require('./lib');
 
-const press = (dir) => execFileSync(process.execPath, ['-e',
-  `const {uIOhook,UiohookKey}=require('uiohook-napi'); uIOhook.keyToggle(UiohookKey.Space, '${dir}');`],
-  { cwd: L.CLIENT, env: process.env });
+// a real key press through the X server (xdotool), as from another app; the window is hidden,
+// so the page itself can't receive it — only the background key watcher can
+const press = (dir) => execFileSync('xdotool', [dir === 'down' ? 'keydown' : 'keyup', 'space'], { env: process.env });
 
 L.run(async () => {
   const { app, win: A } = await L.launchApp();
@@ -28,8 +27,8 @@ L.run(async () => {
   await B.waitForTimeout(400);
   L.check('mic off until the key is held', (await micAtB()) === false);
 
-  L.step('DuoCall minimized, Space pressed in "another app"');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+  L.step('DuoCall hidden, Space pressed in "another app"');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
   await A.waitForTimeout(500);
   press('down'); await B.waitForTimeout(700);
   L.check('holding Space → friend hears you', (await micAtB()) === true);
@@ -37,9 +36,9 @@ L.run(async () => {
   L.check('release → mic off again', (await micAtB()) === false);
 
   L.step('switched off again');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
   await A.click('#btnSettingsCall'); await A.click('label:has(#pttGlobal)'); await A.click('#settingsClose');
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
   await A.waitForTimeout(500);
   press('down'); await B.waitForTimeout(700); press('up');
   L.check('key in another app does nothing now', (await micAtB()) === false);

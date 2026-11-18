@@ -14,7 +14,7 @@ tests/run-all.sh crash       # only tests whose name contains "crash"
 
 `run-all.sh` starts a small web server for `client/src` and a signaling server (ports 18091 / 18090),
 runs each `*.test.js`, and writes logs and screenshots to `tests/out/`. On Linux without a screen
-it wraps the tests in `xvfb-run` (`apt install xvfb`).
+it wraps the tests in `xvfb-run` (`apt install xvfb`). The push-to-talk test presses keys with `xdotool`.
 
 To test a built app instead of the source: `DUOCALL_EXE=client/dist/linux-unpacked/duocall-bin tests/run-all.sh`.
 
@@ -39,4 +39,5 @@ touch your real chat history, files or settings.
 | share-start | the first screen share starts at 1080p (no slow climb from 270p) |
 | share-memory | start/stop sharing with sound many times: one reused audio engine, memory stays flat |
 | settings-guard | an invite code pasted into the TURN box (or any bad TURN value) can't break calls |
+| camera-quality | camera at 1080p with a 4 Mbit/s budget, H.264 Main/High profile, voice at 64 kbit/s |
 | stats-perf | connection details panel; prints CPU / memory for voice, camera, screen sharing to 1 and 2 friends |

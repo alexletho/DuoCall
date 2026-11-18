@@ -382,12 +382,23 @@ function preferredCodec() {
 
 function applyCodecPreference() { /* kept for callers; selection happens in setEncoding */ }
 
+// H.264 profiles, best first: High and Main compress noticeably better than Baseline (same
+// bitrate, sharper picture). Only profiles our own encoder can produce (getCapabilities) and
+// the friend accepted (params.codecs) are considered — Mac hardware does High, Linux/Windows
+// software does Main.
+const H264_ORDER = ['640c', '6400', '4d00', '42e0', '4200'];
+const profileOf = (c) => (/profile-level-id=(\w{4})/i.exec(c.sdpFmtpLine || '')?.[1] || '').toLowerCase();
 function pickCodec(params) {
   const want = preferredCodec().toLowerCase();
-  const list = (params.codecs || []).filter((c) => c.mimeType.toLowerCase() === want);
-  // H.264: prefer constrained-baseline packetization-mode=1 (widest hardware support)
-  return list.find((c) => /packetization-mode=1/.test(c.sdpFmtpLine || '') && /42e01f/.test(c.sdpFmtpLine || '')) ||
-    list.find((c) => /packetization-mode=1/.test(c.sdpFmtpLine || '')) || list[0] || null;
+  const sendable = new Set((RTCRtpSender.getCapabilities?.('video')?.codecs || [])
+    .filter((c) => c.mimeType.toLowerCase() === want).map(profileOf));
+  const list = (params.codecs || []).filter((c) => c.mimeType.toLowerCase() === want &&
+    /packetization-mode=1/.test(c.sdpFmtpLine || '') && (!sendable.size || sendable.has(profileOf(c))));
+  for (const prof of H264_ORDER) {
+    const hit = list.find((c) => profileOf(c) === prof);
+    if (hit) return hit;
+  }
+  return list[0] || (params.codecs || []).find((c) => c.mimeType.toLowerCase() === want) || null;
 }
 
 // Screen audio is music/games, not voice: stereo Opus with a high bitrate on the second audio
@@ -400,11 +411,15 @@ const START_KBPS = 5000;
 
 // SDP tweaks, applied to our own and the friend's description: start bitrate for video,
 // stereo high-quality Opus for the screen's sound (the second audio section).
+// Voice: Opus at 64 kbit/s (Chromium's default is ~32) — clearly fuller, still tiny.
+const VOICE_KBPS = 64;
+
 function tuneSdp(desc) {
   let audioIdx = 0;
   const sdp = desc.sdp.split(/(?=^m=)/m).map((sec) => {
     if (sec.startsWith('m=video')) return withStartBitrate(sec);
-    if (!sec.startsWith('m=audio') || audioIdx++ !== 1) return sec;
+    if (!sec.startsWith('m=audio')) return sec;
+    if (audioIdx++ === 0) return withVoiceBitrate(sec);
     const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sec)?.[1];
     if (!pt) return sec;
     return sec.replace(new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`), (_m, params) => {
@@ -413,6 +428,13 @@ function tuneSdp(desc) {
     });
   }).join('');
   return { type: desc.type, sdp };
+}
+
+function withVoiceBitrate(sec) {
+  const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sec)?.[1];
+  if (!pt) return sec;
+  return sec.replace(new RegExp(`a=fmtp:${pt} ([^\\r\\n]*)`), (_m, params) => `a=fmtp:${pt} ` +
+    [...params.split(';').filter((x) => x && !/^maxaveragebitrate=/.test(x)), `maxaveragebitrate=${VOICE_KBPS * 1000}`].join(';'));
 }
 
 function withStartBitrate(sec) {
@@ -494,7 +516,7 @@ async function doApplySenderParams() {
     // Audio is tiny but must never starve: voice and screen sound get the highest priority,
     // the screen video a medium one, the camera the lowest.
     const mic = p.transceiver(SLOT.AUDIO);
-    if (mic) await setEncoding(mic.sender, { priority: 'high', networkPriority: 'high' });
+    if (mic) await setEncoding(mic.sender, { maxBitrate: VOICE_KBPS * 1000, priority: 'high', networkPriority: 'high' });
     const sa = p.transceiver(SLOT.SCREEN_AUDIO);
     if (sa) await setEncoding(sa.sender, { maxBitrate: 160 * 1000, priority: 'high', networkPriority: 'high' });
     const scr = p.transceiver(SLOT.SCREEN);
@@ -504,7 +526,8 @@ async function doApplySenderParams() {
         { degradationPreference: q.fps >= 60 ? 'maintain-framerate' : 'maintain-resolution' }, true);
     }
     const cam = p.transceiver(SLOT.CAM);
-    if (cam) await setEncoding(cam.sender, { maxBitrate: 1500 * 1000, priority: 'low', networkPriority: 'low' }, null, true);
+    // camera: full 1080p quality; while a screen is shared too, the screen still wins (priority)
+    if (cam) await setEncoding(cam.sender, { maxBitrate: CAM.kbps * 1000, maxFramerate: CAM.fps, priority: 'low', networkPriority: 'low' }, null, true);
   }
 }
 
@@ -1190,8 +1213,11 @@ async function toggleCam() {
   updateLayout();
 }
 
+// Camera: the best common webcam mode, 1080p at 30 fps (cameras that can't do it give their
+// best below, e.g. 720p).
+const CAM = { w: 1920, h: 1080, fps: 30, kbps: 4000 };
 async function openCamera() {
-  const video = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const video = { width: { ideal: CAM.w }, height: { ideal: CAM.h }, frameRate: { ideal: CAM.fps } };
   if (st.devices.cam) {
     try {
       const id = await deviceId('videoinput', 'cam');

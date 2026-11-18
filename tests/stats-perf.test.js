@@ -36,7 +36,7 @@ L.run(async () => {
   await L.waitPeers(A, 1); await L.waitPeers(B, 1); await A.waitForTimeout(3000);
   await measure(A, '1:1 voice (AI noise filter)');
   await A.click('#btnCam'); await A.waitForTimeout(3000);
-  await measure(A, '1:1 voice + camera 720p');
+  await measure(A, '1:1 voice + camera 1080p');
   await app.close();
 
   L.step('measurements: sharing the real screen (moving picture, 1080p60, no mic here)');
