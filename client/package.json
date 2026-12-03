@@ -103,7 +103,13 @@
     "electronLanguages": [
       "en-US"
     ],
-    "npmRebuild": false
+    "npmRebuild": false,
+    "extraResources": [
+      {
+        "from": "licenses",
+        "to": "licenses"
+      }
+    ]
   },
   "dependencies": {
     "uiohook-napi": "1.5.5",

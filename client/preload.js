@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('duocall', {
   getSources: () => ipcRenderer.invoke('get-sources'),
   selectSource: (id, withAudio) => ipcRenderer.invoke('select-source', id, withAudio),
   version: () => ipcRenderer.invoke('version'),
+  openLicenses: () => ipcRenderer.invoke('open-licenses'),
   readAsset: (name) => ipcRenderer.invoke('read-asset', name),
   chatLoad: () => ipcRenderer.invoke('chat-load'),
   chatSave: (list) => ipcRenderer.invoke('chat-save', list),

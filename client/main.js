@@ -266,6 +266,9 @@ ipcMain.handle('select-source', (_e, id, withAudio) => {
 });
 
 ipcMain.handle('version', () => app.getVersion());
+// Settings → About: the third-party licenses (shipped in Resources/licenses).
+ipcMain.handle('open-licenses', () =>
+  shell.openPath(app.isPackaged ? path.join(process.resourcesPath, 'licenses') : path.join(__dirname, 'licenses')));
 
 // Small durable key/value store (settings, avatar, avatar cache, file index): one JSON file per
 // key, written atomically right away. localStorage alone is flushed lazily and loses recent

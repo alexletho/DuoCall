@@ -2263,6 +2263,8 @@ $('btnSettingsCall').onclick = openSettings;
 $('settingsClose').onclick = closeSettings;
 $('settings').addEventListener('click', (e) => { if (e.target === $('settings')) closeSettings(); });
 $('btnOpenFiles').onclick = () => window.duocall?.attOpenFolder();
+$('btnLicenses').onclick = () => window.duocall?.openLicenses();
+if (!window.duocall?.openLicenses) $('btnLicenses').classList.add('hidden');
 $('btnRetry').onclick = retryNow;
 $('btnReopen').onclick = reopenRoom;
 
@@ -2394,7 +2396,7 @@ for (const b of $('qualitySeg').querySelectorAll('button')) {
   b.onclick = () => { $('quality').value = b.dataset.q; syncQualitySeg(); onQualityChange(); };
 }
 st.appVersion = isElectron ? null : 'web';
-if (window.duocall?.version) window.duocall.version().then((v) => { st.appVersion = v; $('version').textContent = 'version ' + v; });
+if (window.duocall?.version) window.duocall.version().then((v) => { st.appVersion = v; $('version').textContent = 'version ' + v; $('aboutVersion').textContent = 'DuoCall ' + v; });
 
 loadSettings();
 syncQualitySeg();

@@ -1,6 +1,8 @@
 # DuoCall
 
-A minimal Discord replacement for a small group (**up to 3 people**): voice, camera, chat with history, and screen or window sharing at **720p/1080p · 30/60 fps** **with sound**.
+DuoCall is a small app for video calls and screen sharing among friends (**up to 3 people**): voice, camera, chat with
+history, and screen or window sharing at **720p/1080p · 30/60 fps** **with sound**. It runs on macOS and Linux;
+calls go directly between the participants.
 Works on macOS and Linux (X11 and Wayland).
 
 - `client/`: an Electron app (UI, WebRTC, screen capture)
@@ -23,7 +25,7 @@ into "Applications". On first launch macOS says it can't verify the developer:
 ## How to call
 
 1. One of you clicks **"Создать комнату"**. An invite code (`duo:…`) is copied to the clipboard.
-2. Send the code to the other person (in Telegram, for example).
+2. Send the code to the other person (by any messenger or e-mail).
 3. They paste the code and click **"Подключиться по коду"**.
 
 The server starts right inside the app of whoever created the room. It also tries to open a port
@@ -354,3 +356,10 @@ Use Tailscale (free): install it on both computers, log in, and the invite code'
 
 `tests/run-all.sh` runs every end-to-end test (calls between the app and browser pages with a fake camera and microphone).
 See [tests/README.md](tests/README.md). App tests use a throw-away data folder, never your real history.
+
+## Licenses
+
+DuoCall includes open-source components (Electron/Chromium, RNNoise, GTCRN, libuiohook, the Nunito font and others),
+each under its own license — see [client/licenses/THIRD_PARTY_NOTICES.md](client/licenses/THIRD_PARTY_NOTICES.md).
+The same folder ships inside the app (Settings → About → Open-source licenses). Product and company names mentioned in
+this README belong to their owners and are used only to describe compatibility.
