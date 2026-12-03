@@ -65,10 +65,11 @@ RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Li
 
 DuoCall is for macOS and Linux only.
 
-A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`;
-`DUOCALL_PASSWORD` is checked by HMAC and also serves as the encryption key for messages between participants): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
-then open the browser version (`client/src/index.html` served over http) and use "Connect to a server"
-(the app itself only starts rooms and joins them by invite code).
+A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`):
+`cd server && npm install && npm start`. Set the environment variables `PORT` (default 8080) and `DUOCALL_PASSWORD` —
+choose your own long random value and keep it out of the repository; it is checked by HMAC and also serves as the
+encryption key for messages between participants. Then open the browser version (`client/src/index.html` served over
+http) and use "Connect to a server" (the app itself only starts rooms and joins them by invite code).
 
 ## Controls
 
