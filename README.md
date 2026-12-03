@@ -24,9 +24,9 @@ into "Applications". On first launch macOS says it can't verify the developer:
 
 ## How to call
 
-1. One of you clicks **"Создать комнату"**. An invite code (`duo:…`) is copied to the clipboard.
+1. One of you clicks **"Start a room"**. An invite code (`duo:…`) is copied to the clipboard.
 2. Send the code to the other person (by any messenger or e-mail).
-3. They paste the code and click **"Подключиться по коду"**.
+3. They paste the code and click **"Join"**.
 
 The server starts right inside the app of whoever created the room. It also tries to open a port
 on the router automatically (UPnP). The top bar shows where the code will work:
@@ -78,7 +78,7 @@ then open the browser version (`client/src/index.html` served over http) and use
 | **V** | camera |
 | **S** | show screen / stop showing |
 | **I** | statistics (resolution, fps, bitrate, codec, ping, direct connection) |
-| **F** / double-click on video / "На весь экран" button | fullscreen for the viewer (Esc to exit) |
+| **F** / double-click on video / "Full screen" button | fullscreen for the viewer (Esc to exit) |
 | **C** | chat (Enter sends, Shift+Enter starts a new line) |
 
 Quality can be changed **while sharing**, without restarting it.
