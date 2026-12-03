@@ -12,8 +12,7 @@
   },
   "devDependencies": {
     "electron": "43.8.7",
-    "electron-builder": "25.1.8",
-    "resedit": "^3.1.0"
+    "electron-builder": "25.1.8"
   },
   "build": {
     "appId": "local.duocall",
@@ -33,7 +32,7 @@
       "!node_modules/uiohook-napi/binding.gyp",
       "!node_modules/uiohook-napi/prebuilds/linux-arm64/**",
       "!node_modules/uiohook-napi/prebuilds/linux-loong64/**",
-      "!node_modules/uiohook-napi/prebuilds/win32-arm64/**"
+      "!node_modules/uiohook-napi/prebuilds/win32-*/**"
     ],
     "directories": {
       "buildResources": "build",
@@ -59,7 +58,6 @@
         "NSAudioCaptureUsageDescription": "DuoCall sends your computer's sound to friends while you share your screen."
       },
       "files": [
-        "!node_modules/uiohook-napi/prebuilds/win32-*/**",
         "!node_modules/uiohook-napi/prebuilds/linux-*/**"
       ]
     },
@@ -84,7 +82,6 @@
       "synopsis": "Calls and screen sharing for up to 3 friends",
       "maintainer": "DuoCall <duocall@localhost>",
       "files": [
-        "!node_modules/uiohook-napi/prebuilds/win32-*/**",
         "!node_modules/uiohook-napi/prebuilds/darwin-*/**"
       ]
     },
@@ -106,34 +103,7 @@
     "electronLanguages": [
       "en-US"
     ],
-    "npmRebuild": false,
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "build/icon.ico",
-      "signAndEditExecutable": false,
-      "files": [
-        "!node_modules/uiohook-napi/prebuilds/darwin-*/**",
-        "!node_modules/uiohook-napi/prebuilds/linux-*/**"
-      ]
-    },
-    "nsis": {
-      "oneClick": true,
-      "perMachine": false,
-      "artifactName": "DuoCall-Setup-${version}.exe",
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "DuoCall",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "deleteAppDataOnUninstall": false
-    }
+    "npmRebuild": false
   },
   "dependencies": {
     "uiohook-napi": "1.5.5",

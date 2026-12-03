@@ -21,8 +21,6 @@ function writeConfig(patch) {
 }
 const config = readConfig();
 
-// Windows: chat notifications and the taskbar need the app id (the installer's shortcut has the same one).
-if (process.platform === 'win32') app.setAppUserModelId('local.duocall');
 if (process.platform === 'darwin') {
   // System audio for screen sharing: CoreAudio taps (macOS 14.2+), ScreenCaptureKit fallback (13+).
   app.commandLine.appendSwitch('enable-features',

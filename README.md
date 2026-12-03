@@ -9,11 +9,6 @@ Works on macOS and Linux (X11 and Wayland).
 
 ## Install (no console)
 
-**Windows 10 / 11:** run `DuoCall-Setup-<version>.exe`. It installs for your user only (no admin password) and adds
-DuoCall to the Start menu and the desktop. The installer isn't signed, so Windows shows "Windows protected your PC":
-click **More info** → **Run anyway**. The first time you start a room, Windows Firewall asks about network access:
-allow it (at least "Private networks"), otherwise friends can't reach your room. Uninstall: Settings → Apps → DuoCall.
-
 **Linux, Ubuntu / Debian / Mint:** double-click `duocall_0.1.0_amd64.deb`, then "Install".
 DuoCall appears in the app menu.
 
@@ -64,12 +59,9 @@ cd client
 npm run dist:linux                                         # .deb + .AppImage
 npm run dist:mac                                           # on a Mac: .zip with DuoCall.app
 RCODESIGN=/path/rcodesign scripts/build-mac-from-linux.sh  # Mac version from Linux (ad-hoc signature)
-node scripts/build-win.js                                  # Windows installer, also from Linux/Mac, no Wine
 ```
 
-The Windows exe gets its icon and version from `build/afterPack.js` (resedit, plain JavaScript), and
-`scripts/build-win.js` has electron-builder cut the NSIS uninstaller out of the installer stub in JavaScript
-(its macOS method) instead of running the stub under Wine.
+DuoCall is for macOS and Linux only.
 
 A standalone signaling server (if you want a permanent one on a VPS; `server/signaling.js` is a copy of `client/signaling.js`;
 `DUOCALL_PASSWORD` is checked by HMAC and also serves as the encryption key for messages between participants): `cd server && npm install && PORT=8080 DUOCALL_PASSWORD=secret npm start`,
@@ -175,7 +167,7 @@ move to the side. Click again to put it back.
 - **Only English Chromium language files** are packed (the other 54 took ~47 MB on disk).
 - **Video calls at full quality.** The camera is sent at 1080p · 30 fps (if the camera can; otherwise its best mode)
   with up to 4 Mbit/s, voice at 64 kbit/s Opus (Chromium's default is ~32). Video uses the best H.264 profile both sides
-  can encode: High on a Mac (hardware), Main on Linux/Windows — sharper than Baseline at the same bitrate. While a screen
+  can encode: High on a Mac (hardware), Main on Linux — sharper than Baseline at the same bitrate. While a screen
   is shared too, the screen keeps priority on a slow connection.
 - **Screen sharing starts sharp.** WebRTC normally starts a call guessing ~0.3 Mbit/s and needs 10–20 s to climb, so a
   first share began at 270p. DuoCall starts the guess at 5 Mbit/s: the first share is 1080p within a second. On a slower
@@ -209,7 +201,7 @@ after an update signed with a different key.
 ## Changelog
 
 **1.1.3** — video calls at full quality: camera 1080p up to 4 Mbit/s, H.264 High/Main profile, voice at 64 kbit/s.
-**1.1.2** — Windows installer (same version, built separately). Simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
+**1.1.2** — simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
 video codec, Linux hardware-video switch, own server) is gone — an invite code pasted into the TURN box had broken every call.
 **1.1.1** — screen sharing starts at full quality right away (no more climbing from 270p); starting and stopping a share
 no longer adds memory each time.

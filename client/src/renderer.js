@@ -384,7 +384,7 @@ function applyCodecPreference() { /* kept for callers; selection happens in setE
 
 // H.264 profiles, best first: High and Main compress noticeably better than Baseline (same
 // bitrate, sharper picture). Only profiles our own encoder can produce (getCapabilities) and
-// the friend accepted (params.codecs) are considered — Mac hardware does High, Linux/Windows
+// the friend accepted (params.codecs) are considered — Mac hardware does High, Linux
 // software does Main.
 const H264_ORDER = ['640c', '6400', '4d00', '42e0', '4200'];
 const profileOf = (c) => (/profile-level-id=(\w{4})/i.exec(c.sdpFmtpLine || '')?.[1] || '').toLowerCase();
