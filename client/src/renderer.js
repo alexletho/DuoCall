@@ -310,7 +310,7 @@ function createPeer(id, offerer) {
   pc.onconnectionstatechange = () => {
     if (st.peers.get(id) !== p) return;
     // without the room server nobody can reconnect us, so a dead connection means they're gone
-    if (!st.ws && !st.leaving && ['failed', 'closed'].includes(pc.connectionState)) return removePeer(id);
+    if ((!st.ws || p.direct) && !st.leaving && ['failed', 'closed'].includes(pc.connectionState)) return directEnded(p);
     if (pc.connectionState === 'connected') {
       sendState(id);
       applySenderParams();
@@ -345,6 +345,33 @@ function removePeer(id) {
   if (st.focus === id) st.focus = null;
   refreshChatGroup();
   updateLayout();
+}
+
+const alive = (p) => p.pc?.connectionState === 'connected' && p.dc?.readyState === 'open';
+
+// Is anything still arriving from this person directly? (WebRTC itself needs ~15 s to notice that
+// the other side is gone; sound and its reports arrive all the time.)
+async function stillReceiving(p, ms = 2500) {
+  const bytes = async () => {
+    let n = 0;
+    (await p.pc.getStats()).forEach((r) => { if (r.type === 'transport') n += r.bytesReceived || 0; });
+    return n;
+  };
+  try {
+    await new Promise((r) => setTimeout(r, 500)); // what was already on its way
+    const before = await bytes();
+    await new Promise((r) => setTimeout(r, ms));
+    return alive(p) && (await bytes()) > before;
+  } catch { return false; }
+}
+
+// A friend we only had a direct connection to (no room server between us) is gone.
+function directEnded(p) {
+  if (st.held && p.isHost) {
+    st.held = false;
+    return hostLost(p);
+  }
+  removePeer(p.id);
 }
 
 function closeAllPeers() {
@@ -643,7 +670,7 @@ function updateLayout() {
   grid.dataset.count = String(peers.length);
   $('placeholder').classList.toggle('hidden', peers.length > 0 || !!self);
   $('placeholderText').textContent = st.ws ? 'Waiting for friends…'
-    : st.net ? (st.net.crashed ? `${st.net.crashed}'s DuoCall closed` : 'Connection lost') : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
+    : st.net ? (st.net.host ? `Lost the connection to ${st.net.host}` : 'Connection lost') : st.roomClosed ? 'The room is closed. Leave and start a new one to call again.' : 'Connecting…';
   renderNet();
 
   $('tileLocalCam').classList.toggle('active', !!st.local.cam);
@@ -657,7 +684,9 @@ function updateLayout() {
     else if (peers.length) setStatus(`Connecting… · ${count}`, 'warn');
     else setStatus(`Waiting for friends · ${count}`, 'warn');
   } else if (st.net) {
-    setStatus(st.net.busy ? 'Reconnecting…' : st.net.crashed ? `${st.net.crashed}'s DuoCall closed` : 'Connection lost', 'bad');
+    setStatus(st.net.busy ? 'Reconnecting…' : st.net.host ? `Lost the connection to ${st.net.host}` : 'Connection lost', 'bad');
+  } else if (st.held) {
+    setStatus(`With ${joinNames(connected.map((p) => p.name))} · direct, room out of reach`, 'ok');
   } else if (st.roomClosed) {
     if (connected.length) setStatus(`With ${joinNames(connected.map((p) => p.name))} · room closed to new people`, 'ok');
     else if (st.hosting) setStatus('Room server stopped', 'bad');
@@ -841,12 +870,33 @@ function connectSignaling(urls, room) {
   });
 }
 
+// The room server is out of reach and so is the host.
+function hostLost(host, timedOut = false) {
+  const others = [...st.peers.values()].filter((p) => !p.isHost && alive(p));
+  if (others.length) {
+    // No goodbye from the host, but we still reach the others directly: our network is fine,
+    // the host's app crashed (or the host lost their connection).
+    // (With your own server and no host in the room, it's that server that stopped.)
+    st.roomClosed = true;
+    st.hostCrashed = host?.name || 'server';
+    for (const p of [...st.peers.values()]) if (p.isHost || !alive(p)) removePeer(p.id);
+    toast(host ? `${host.name}'s DuoCall closed unexpectedly (crashed or lost connection), so nobody new can join. You can keep talking.`
+      : 'The room server stopped, so nobody new can join. You can keep talking.');
+  } else {
+    // Just us and the host. From here a crashed host app and a connection broken on the way (a VPN,
+    // a router) look the same, so we only name who we lost, not whose fault it is.
+    connectionLost(host && !timedOut && navigator.onLine ? host.name : null);
+  }
+  updateLayout();
+}
+
 function useSocket(ws) {
   st.ws = ws;
   st.rxChain = Promise.resolve();
   st.txChain = Promise.resolve();
   st.badBoxes = 0;
   st.hostClosed = false;
+  st.held = false;
   ws.onerror = null;
   ws.onclose = () => {
     if (st.ws !== ws || st.leaving) return;
@@ -855,8 +905,6 @@ function useSocket(ws) {
     const timedOut = st.timedOut;
     st.timedOut = false;
     const host = [...st.peers.values()].find((p) => p.isHost);
-    const alive = (p) => p.pc?.connectionState === 'connected' && p.dc?.readyState === 'open';
-    const others = [...st.peers.values()].filter((p) => !p.isHost && alive(p));
     if (st.hostClosed || st.hosting) {
       // The room server lives in the host's app, so it's gone when the host leaves. Everyone
       // else is connected directly, so they keep talking — only nobody new can join.
@@ -864,21 +912,16 @@ function useSocket(ws) {
       st.hostCrashed = null;
       for (const p of [...st.peers.values()]) if (!alive(p)) removePeer(p.id);
       if (st.peers.size) toast('The host left, so the room is closed to new people. You can keep talking.');
-    } else if (others.length) {
-      // No goodbye from the host, but we still reach the others directly: our network is fine,
-      // the host's app crashed (or the host lost their connection).
-      // (With your own server and no host in the room, it's that server that stopped.)
-      st.roomClosed = true;
-      st.hostCrashed = host?.name || 'server';
-      for (const p of [...st.peers.values()]) if (p.isHost || !alive(p)) removePeer(p.id);
-      toast(host ? `${host.name}'s DuoCall closed unexpectedly (crashed or lost connection), so nobody new can join. You can keep talking.`
-        : 'The room server stopped, so nobody new can join. You can keep talking.');
-    } else {
-      // Just us and the host. The socket closing by itself (not our keep-alive timing out) while
-      // we're online means the other end went away: most likely the host's app crashed.
-      const crashed = host && !timedOut && navigator.onLine ? host.name : null;
-      connectionLost(crashed);
-    }
+    } else if (host && alive(host)) {
+      // Calls don't go through the room server, so don't hang up just because it's out of reach
+      // (a VPN or a router can break that connection alone). Hang up only if the host is silent too.
+      st.held = true;
+      stillReceiving(host).then((ok) => {
+        if (!st.held || st.leaving || st.ws || st.peers.get(host.id) !== host) return;
+        if (!ok) { st.held = false; hostLost(host, timedOut); } else sendState();
+        updateLayout();
+      });
+    } else hostLost(host, timedOut);
     updateLayout();
   };
   // Keep-alive: a dead network can leave a socket "open" for minutes. Servers from 1.1 on
@@ -963,9 +1006,18 @@ async function onSignal(msg) {
       await makeOffer(createPeer(msg.id, true));
       break;
 
-    case 'peer-left':
-      removePeer(msg.id);
+    case 'peer-left': {
+      const p0 = st.peers.get(msg.id);
+      // only their connection to the room broke: keep the call if we still hear them directly
+      if (msg.lost && p0 && alive(p0)) {
+        p0.direct = true;
+        stillReceiving(p0).then((ok) => {
+          if (st.peers.get(msg.id) !== p0) return;
+          if (ok) sendState(); else removePeer(msg.id);
+        });
+      } else removePeer(msg.id);
       break;
+    }
 
     case 'offer': {
       const peer = p && !p.offerer ? p : createPeer(from, false);
@@ -988,11 +1040,7 @@ async function onSignal(msg) {
 
     case 'state':
       if (!p) return;
-      p.remote = {
-        name: String(msg.name || '').slice(0, 32),
-        mic: !!msg.mic, cam: !!msg.cam, screen: !!msg.screen, screenAudio: !!msg.screenAudio,
-      };
-      updateLayout();
+      applyState(p, msg);
       break;
 
     case 'error': {
@@ -1010,17 +1058,29 @@ async function onSignal(msg) {
   }
 }
 
-// Without `to` the server relays to everyone in the room.
+function applyState(p, msg) {
+  p.remote = {
+    name: String(msg.name || '').slice(0, 32),
+    mic: !!msg.mic, cam: !!msg.cam, screen: !!msg.screen, screenAudio: !!msg.screenAudio,
+  };
+  updateLayout();
+}
+
+// Without `to` the server relays to everyone in the room. People the server can't reach
+// (or everyone, if we can't reach the server) get it over the direct channel.
 function sendState(to) {
-  send({
+  const state = {
     type: 'state',
-    to,
     name: st.settings?.username || '',
     mic: !!st.local.mic && st.micOn,
     cam: !!st.local.cam,
     screen: !!st.local.screen,
     screenAudio: !!st.local.screen?.getAudioTracks().length,
-  });
+  };
+  send({ ...state, to });
+  for (const p of st.peers.values()) {
+    if ((!to || to === p.id) && (!st.ws || p.direct) && p.dc?.readyState === 'open') p.dc.send(JSON.stringify(state));
+  }
 }
 
 // ---------------------------------------------------------------- invite codes
@@ -1819,6 +1879,7 @@ function joinByServer() {
 }
 
 async function leave() {
+  st.held = false;
   if (st.peers.size) playSound('leave');
   st.leaving = true;
   st.net = null;
@@ -1882,15 +1943,18 @@ async function switchRoom(target) {
   if (st.leaving) throw new Error('left'); // pressed Leave while we were reconnecting
 }
 
-// crashed: the host's name when it looks like their app went away rather than our network.
-function connectionLost(crashed = null) {
+// host: the name of the host we lost, when our own network still looks fine.
+// The first try comes after a second, as often only the room connection broke. If it breaks
+// again soon after that, we wait the normal time instead of reconnecting in a loop.
+function connectionLost(host = null) {
   st.quietIds = new Set([...st.peers.values()].map((p) => p.clientId).filter(Boolean));
   closeAllPeers();
-  st.net = { tries: 0, busy: false, crashed, next: Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 };
+  const quick = !st.quickAt || Date.now() - st.quickAt > 60000;
+  if (quick) st.quickAt = Date.now();
+  st.net = { tries: 0, busy: false, host, quick, next: Date.now() + (quick ? 1 : st.retryEverySec || RETRY_EVERY) * 1000 };
   clearInterval(st.netTick);
   st.netTick = setInterval(renderNet, 1000);
-  toast(crashed ? `${crashed}'s DuoCall closed unexpectedly (crashed or lost connection). DuoCall will try to get back in every minute.`
-    : 'Connection lost. DuoCall will try to get back in every minute — or press "Retry now".');
+  toast(`${host ? `Lost the connection to ${host}` : 'Connection lost'}. DuoCall is trying to get back in.`);
 }
 
 async function retryNow() {
@@ -1906,7 +1970,8 @@ async function retryNow() {
   } catch (e) {
     if (st.ws) { const ws = st.ws; st.ws = null; ws.onclose = null; ws.close(); }
     n.busy = false;
-    n.tries++;
+    if (n.quick) n.quick = false; // the extra first try doesn't count
+    else n.tries++;
     n.error = e.message;
     n.next = n.tries < RETRY_MAX ? Date.now() + (st.retryEverySec || RETRY_EVERY) * 1000 : null;
     if (!n.next) clearInterval(st.netTick);
@@ -1923,10 +1988,11 @@ function renderNet() {
     if (n.busy) text = 'Reconnecting…';
     else if (n.next) {
       const secs = Math.max(0, Math.ceil((n.next - Date.now()) / 1000));
-      const what = n.crashed ? `${n.crashed}'s DuoCall closed unexpectedly.` : 'Connection lost.';
-      if (!secs) { retryNow(); text = 'Reconnecting…'; retry = false; }
+      const what = n.host ? `Lost the connection to ${n.host}.` : 'Connection lost.';
+      if (n.quick && secs) text = 'Reconnecting…';
+      else if (!secs) { retryNow(); text = 'Reconnecting…'; retry = false; }
       else text = `${what} Trying again in ${secs} s (try ${n.tries + 1} of ${RETRY_MAX}).`;
-    } else text = n.crashed ? `${n.crashed}'s room is gone. Ask them for a new invite code.`
+    } else text = n.host ? `Can't reach ${n.host}'s room. Ask them for a new invite code.`
       : `Couldn't reconnect after ${RETRY_MAX} tries.`;
   } else if (st.roomClosed && !st.ws && !st.leaving && !$('call').classList.contains('hidden')) {
     const here = [...st.peers.values()].some((p) => p.connected);
