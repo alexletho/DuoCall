@@ -203,6 +203,8 @@ after an update signed with a different key.
 
 ## Changelog
 
+**1.1.4** — a call goes on when only the connection to the room breaks (for example with a VPN); otherwise DuoCall gets back in
+after a second. It no longer says a friend's app crashed when it can't know that.
 **1.1.3** — video calls at full quality: camera 1080p up to 4 Mbit/s, H.264 High/Main profile, voice at 64 kbit/s.
 **1.1.2** — simpler start screen: just your name, "Start a room" and the invite code. The Advanced section (TURN server,
 video codec, Linux hardware-video switch, own server) is gone — an invite code pasted into the TURN box had broken every call.
