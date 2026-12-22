@@ -324,7 +324,7 @@ function setupChatChannel(p) {
   };
   dc.onclose = () => {
     // no room server (the host left): a closed channel means this friend left too
-    if (!st.ws && !st.leaving && st.peers.get(p.id) === p) return removePeer(p.id);
+    if ((!st.ws || p.direct) && !st.leaving && st.peers.get(p.id) === p) return directEnded(p);
     refreshChatGroup();
     updateLayout();
   };
@@ -368,6 +368,9 @@ function onChatMessage(p, m) {
       if (applyUpdate(cur, upd)) { markDirty(cur); rerenderMessage(cur); }
       break;
     }
+    case 'state': // only while the room server can't carry it (see sendState)
+      applyState(p, m);
+      break;
     case 'profile':
       onProfile(p, m);
       break;
@@ -455,6 +458,8 @@ function onProfile(p, m) {
   saveJSON(PROFILES_KEY, st.profiles);
   const first = !p.clientId;
   p.clientId = m.a;
+  // they came back into the room while we still kept their previous direct connection
+  for (const o of [...st.peers.values()]) if (o !== p && o.direct && o.clientId === m.a) { o.wasConnected = false; removePeer(o.id); }
   if (first) {
     sendHave(p);
     checkVersion(p, m.ver);

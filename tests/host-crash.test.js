@@ -32,15 +32,15 @@ const waitPeers = (p, n, t = 20000) => p.waitForFunction((n) => [...window.__duo
   await B1.screenshot({ path: path.join(__dirname, 'out', 'c-vol1.png') });
   await B1.click('#btnSound');
   app.process().kill('SIGKILL');
-  await B1.waitForTimeout(2500);
+  await B1.waitForFunction(() => /Trying again/.test(document.querySelector('#netText').textContent), null, { timeout: 20000 });
   const t1 = await B1.textContent('#netText');
-  check('banner says the host\'s app closed, not "connection lost"', /Anya's DuoCall closed unexpectedly\. Trying again/.test(t1), t1);
-  check('status too', /Anya's DuoCall closed/.test(await B1.textContent('#status')), await B1.textContent('#status'));
+  check('banner names the host we lost', /Lost the connection to Anya\. Trying again/.test(t1), t1);
+  check('status too', /Lost the connection to Anya/.test(await B1.textContent('#status')), await B1.textContent('#status'));
   check('Retry now offered', await B1.isVisible('#btnRetry'));
   await B1.screenshot({ path: path.join(__dirname, 'out', 'c-crash1.png') });
   await B1.evaluate(() => { window.__duocall.net.tries = 2; window.__duocall.net.next = Date.now(); });
   await B1.waitForFunction(() => window.__duocall.net && window.__duocall.net.next == null, null, { timeout: 20000 });
-  check('after the tries: "room is gone, ask for a new invite"', /Anya's room is gone/.test(await B1.textContent('#netText')), await B1.textContent('#netText'));
+  check('after the tries: "can\'t reach the room, ask for a new invite"', /Can't reach Anya's room/.test(await B1.textContent('#netText')), await B1.textContent('#netText'));
   await B1.click('#btnLeave');
 
   console.log('3 people — host crashes');
@@ -57,7 +57,8 @@ const waitPeers = (p, n, t = 20000) => p.waitForFunction((n) => [...window.__duo
   await C.screenshot({ path: path.join(__dirname, 'out', 'c-vol2.png') });
   await C.click('#btnSound');
   app.process().kill('SIGKILL');
-  await B.waitForTimeout(3000);
+  // DuoCall first listens ~3 s for the host's direct connection, then calls it a crash
+  for (const p of [B, C]) await p.waitForFunction(() => document.querySelector('#netText').textContent !== '', null, { timeout: 8000 }).catch(() => {});
   check('B and C still talk', await C.evaluate(() => [...window.__duocall.peers.values()].filter((p) => p.dc?.readyState === 'open').map((p) => p.remote.name).join()) === 'Borya');
   const tC = await C.textContent('#netText');
   check('banner names the crash', /Anya's DuoCall closed unexpectedly, so nobody new can join/.test(tC), tC);

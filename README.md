@@ -235,12 +235,13 @@ Up to three people can be in a room; a fourth gets "the room is full". Everyone 
   the app gets an **"Open room again"** button: it opens a new room on their computer, copies its invite code, and the others
   in the call move over by themselves (a second or two of silence). Send the new code to whoever left.
 - **Your connection drops** (Wi-Fi blinks, laptop sleeps): a bar says "Connection lost" and DuoCall tries to get back in
-  every minute, 3 times, then stops. **"Retry now"** tries at once, also after the 3 tries. Your mic, camera and sharing stay on.
-- **The host's app crashes** (or the host loses their connection) without saying goodbye: the bar says
-  "Anya's DuoCall closed unexpectedly" instead of "Connection lost". With three people, the two others stay connected
-  and get "Open room again"; one-to-one, DuoCall still retries 3 times and then says to ask for a new invite code.
-  (DuoCall can tell it's the host and not you: you still reach the other friend directly, or the room connection was
-  closed by the other side while you're online.)
+  after a second, then every minute, 3 times, then stops. **"Retry now"** tries at once, also after the 3 tries. Your mic, camera and sharing stay on.
+- **Only the connection to the room breaks** (a VPN or router can do that): the call goes on directly, because sound and picture
+  never pass through the room. Both of you need a version with this feature; otherwise DuoCall gets back in by itself after a second.
+- **The host's app crashes** (or the host loses their connection) without saying goodbye: with three people, the two others
+  stay connected, see "Anya's DuoCall closed unexpectedly" and get "Open room again". One-to-one, DuoCall can't tell a crash from
+  a broken connection, so it says "Lost the connection to Anya", tries at once, then 3 more times, and then says to ask for a
+  new invite code.
 - **Different versions:** when a friend runs another DuoCall version you get a notice and a ⚠️ on their tile — update both.
 - Sounds: a chime when you start a room, when someone joins and when someone leaves; a soft pop when you send a message and a
   chime when one arrives. Both kinds can be switched off in Settings (⚙).

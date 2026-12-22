@@ -28,7 +28,8 @@ touch your real chat history, files or settings.
 | chats-separate | A+B, A+C, A+B+C keep separate chats; nothing leaks to someone who wasn't there |
 | join-leave | host + guests joining/leaving in every order, sounds, host leaving (others keep talking) |
 | reopen-room | host leaves → "Open room again" → the others move; version warning |
-| host-crash | host's app killed: crash message (1:1 and 3 people), per-friend volume sliders |
+| host-crash | host's app killed: who we lost (1:1), crash message (3 people), per-friend volume sliders |
+| socket-drop | only the guest's connection to the room breaks (VPN): the call goes on directly, otherwise comes back by itself |
 | replies-ptt-reconnect | replies, push to talk, friend volume, own server stopping, reconnect + Retry now |
 | edit-delete | edit with "see original", delete for everyone, offline friends get both later |
 | files | avatar, picture + 30 MB file (hash checked), reactions, 200 MB limit |

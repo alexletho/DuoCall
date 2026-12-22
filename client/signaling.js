@@ -8,7 +8,8 @@
 //                                              (invite key / server password) never travels
 //   ← {type:'joined', id, peers:[id, …]}      to the newcomer (ids of people already inside)
 //   ← {type:'peer-joined', id}                 to everyone else
-//   ← {type:'peer-left', id}
+//   ← {type:'peer-left', id, lost?}         lost: their connection to this server broke (they didn't
+//                                              press Leave), so the direct call may still be fine
 //   → {…, to:id}  relayed to that peer as {…, from:myId}; without `to` — to everyone else.
 //   → {type:'ping'} ← {type:'pong'}          client keep-alive (spots a dead connection fast)
 //   ← {type:'room-closed'}                   the host closed the room (not a network problem)
@@ -41,11 +42,11 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
   const wss = new WebSocketServer({ server, maxPayload: 1024 * 1024 });
   const send = (ws, msg) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(msg));
 
-  function leave(ws) {
+  function leave(ws, lost = false) {
     const peers = ws.room && rooms.get(ws.room);
     if (!peers) return;
     peers.delete(ws.id);
-    for (const p of peers.values()) send(p, { type: 'peer-left', id: ws.id });
+    for (const p of peers.values()) send(p, { type: 'peer-left', id: ws.id, ...(lost && { lost }) });
     if (!peers.size) rooms.delete(ws.room);
     log(`leave room=${ws.room} (${peers.size}/${MAX_PEERS})`);
     ws.room = null;
@@ -102,7 +103,7 @@ function createSignalingServer({ port, password = '', log = () => {}, host = '0.
         for (const [id, p] of peers) if (id !== ws.id) send(p, out);
       }
     });
-    ws.on('close', () => leave(ws));
+    ws.on('close', () => leave(ws, true));
   });
 
   const timer = setInterval(() => {
